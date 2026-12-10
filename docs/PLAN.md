@@ -22,7 +22,7 @@ Run it with `make demo` (about 5 minutes): create a 1-server, 4-agent cluster; i
 ## Delivery order
 
 1. [x] Agree the design doc (schema, actions, open questions).
-2. Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
+2. [x] Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
 3. Parallel worktrees: node-monitor and fake profile; controller (FSM, policy, actions); Spanner store and migrations; dashboard; CSP mock and preflight.
 4. k3d test bed and demo script.
 5. GKE integration: one GPU node, real Spanner, real NVIDIA profile, dashboard behind IAP.
@@ -34,8 +34,9 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 
 ### Local (k3d)
 
-- [ ] Install k3d, kubectl and helm; script a 1-server, 4-agent cluster with the GPU-pool taint and profile labels on agents
-- [ ] Local image registry wired into k3d
+- [ ] Install k3d, kubectl and helm (helm still to install)
+- [x] Script a 1-server, 4-agent cluster with the GPU-pool taint and profile labels on agents (`hack/k3d-up.sh`, `make k3d-up`)
+- [x] Local image registry wired into k3d (`node-health-registry`, host port 5111)
 - [ ] Spanner emulator Deployment, schema applied on startup
 - [ ] Helm install of the stack with the `fake-h100-8` profile
 
