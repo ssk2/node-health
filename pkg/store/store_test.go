@@ -200,6 +200,68 @@ func TestAttachmentCheck(t *testing.T) {
 	}
 }
 
+// TestIdentityKey pins down what counts as the same hardware.
+func TestIdentityKey(t *testing.T) {
+	gpus := func(serials ...string) []Device {
+		var out []Device
+		for _, s := range serials {
+			out = append(out, Device{Kind: events.DeviceGPU, Serial: s})
+		}
+		return out
+	}
+	cloud := Registration{CSP: "gcp", CSPPhysicalHost: "/a/b/c", HostSerial: "virtual", Devices: gpus("s1", "s2")}
+	cases := []struct {
+		name   string
+		mutate func(*Registration)
+		same   bool
+	}{
+		{"identical", func(r *Registration) {}, true},
+		{"GPU order does not matter", func(r *Registration) { r.Devices = gpus("s2", "s1") }, true},
+		{"virtual host serial is ignored on cloud", func(r *Registration) { r.HostSerial = "other" }, true},
+		{"node name and instance are not identity", func(r *Registration) { r.NodeName, r.CSPInstanceID = "n9", "i9" }, true},
+		{"a NIC is not identity", func(r *Registration) {
+			r.Devices = append(gpus("s1", "s2"), Device{Kind: events.DeviceNIC, Serial: "n1"})
+		}, true},
+		{"one GPU swapped", func(r *Registration) { r.Devices = gpus("s1", "s3") }, false},
+		{"a GPU missing", func(r *Registration) { r.Devices = gpus("s1") }, false},
+		{"different physical host", func(r *Registration) { r.CSPPhysicalHost = "/a/b/d" }, false},
+		{"different provider", func(r *Registration) { r.CSP = "aws" }, false},
+	}
+	want, err := IdentityKey(cloud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		r := cloud
+		c.mutate(&r)
+		got, err := IdentityKey(r)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if (got == want) != c.same {
+			t.Errorf("%s: same=%v, want %v", c.name, got == want, c.same)
+		}
+	}
+
+	// Bare metal: the host serial is the identity, whatever the GPUs.
+	a, _ := IdentityKey(Registration{HostSerial: "H1", Devices: gpus("s1")})
+	b, _ := IdentityKey(Registration{HostSerial: "H1", Devices: gpus("s9")})
+	c, _ := IdentityKey(Registration{HostSerial: "H2", Devices: gpus("s1")})
+	if a != b || a == c {
+		t.Errorf("bare-metal keys: %q %q %q", a, b, c)
+	}
+	for name, r := range map[string]Registration{
+		"bare metal without a host serial": {Devices: gpus("s1")},
+		"cloud without GPU serials":        {CSP: "gcp", CSPPhysicalHost: "/a/b/c"},
+		"cloud with only blank serials":    {CSP: "gcp", Devices: gpus("")},
+	} {
+		if _, err := IdentityKey(r); err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+}
+
 func TestStatusHelpers(t *testing.T) {
 	for s, want := range map[ActionStatus]bool{ActionPending: false, ActionRunning: false, ActionSucceeded: true, ActionFailed: true, ActionTimedOut: true} {
 		if s.Finished() != want {

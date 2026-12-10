@@ -1,6 +1,7 @@
 // Package store is the data access contract for node-health-db. The Spanner
 // implementation lands in delivery step 3; the schema it runs on is in
-// pkg/store/schema.
+// pkg/store/schema. pkg/store/memstore is an in-memory implementation for
+// tests, and pkg/store/storetest is the conformance suite both must pass.
 //
 // The interface is split by writer, to hold the single-writer rule in the
 // type system: node-side components get a NodeWriter, which cannot change
@@ -11,6 +12,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/ssk2/node-health/pkg/events"
@@ -131,6 +134,47 @@ type Registration struct {
 	SeenAt  time.Time
 }
 
+// IdentityKey returns the string that identifies a piece of hardware. Two
+// registrations are the same machine if and only if their keys are equal, so
+// every Store implementation must resolve identity with it.
+//
+// On a cloud VM (CSP set) the DMI host serial is virtual, so the key is the
+// CSP physical host plus the sorted set of GPU serials. Elsewhere it is the
+// host serial.
+func IdentityKey(r Registration) (string, error) {
+	if r.CSP == "" {
+		if r.HostSerial == "" {
+			return "", errors.New("store: registration needs a host serial")
+		}
+		return "host/" + r.HostSerial, nil
+	}
+	var serials []string
+	for _, d := range r.Devices {
+		if d.Kind == events.DeviceGPU && d.Serial != "" {
+			serials = append(serials, d.Serial)
+		}
+	}
+	if len(serials) == 0 {
+		return "", errors.New("store: registration on a cloud VM needs GPU serials")
+	}
+	sort.Strings(serials)
+	return r.CSP + "/" + r.CSPPhysicalHost + "/" + strings.Join(serials, ","), nil
+}
+
+// Validate checks the fields RegisterMachine needs.
+func (r Registration) Validate() error {
+	switch {
+	case r.AcceleratorProfile == "":
+		return errors.New("store: registration needs an accelerator profile")
+	case r.NodeName == "" || r.NodeUID == "":
+		return errors.New("store: registration needs the node name and node UID")
+	case r.SeenAt.IsZero():
+		return errors.New("store: registration needs a seen-at time")
+	}
+	_, err := IdentityKey(r)
+	return err
+}
+
 // NodeWriter is the write side for node-monitor and node-preflight. Nothing
 // here changes the state of an existing machine.
 type NodeWriter interface {
@@ -152,8 +196,9 @@ type NodeWriter interface {
 	// machine was attached under another node name, that attachment is
 	// removed.
 	//
-	// Implementations must test two hardware identities registering in turn
-	// under the same node name and CSP instance ID.
+	// pkg/store/storetest holds the cases every implementation must pass,
+	// including two hardware identities registering in turn under the same
+	// node name and CSP instance ID.
 	RegisterMachine(ctx context.Context, r Registration) (Machine, error)
 	// Heartbeat sets Machines.last_heartbeat.
 	Heartbeat(ctx context.Context, machineID string, at time.Time) error
@@ -221,10 +266,15 @@ type ControllerWriter interface {
 	Transition(ctx context.Context, req TransitionRequest) (Machine, error)
 	// DetachNode deletes the machine's NodeAttachments row and clears
 	// Machines.node_name when its Node object was deleted without a fault
-	// (scale-down, Spot preemption). The state and
-	// state_version do not change. RegisterMachine attaches the node again
-	// if the same hardware comes back.
-	DetachNode(ctx context.Context, machineID string) error
+	// (scale-down, Spot preemption). The state and state_version do not
+	// change.
+	//
+	// nodeUID is the UID of the Node the controller saw deleted. The row is
+	// only removed if it still carries that UID; otherwise the hardware has
+	// registered again under a new Node since, and the call returns
+	// ErrNotAttached and changes nothing. Without this a slow detach would
+	// orphan a machine that had just come back.
+	DetachNode(ctx context.Context, machineID, nodeUID string) error
 	// UpdateRepairAction writes an action's progress: status, finish time,
 	// soak, evidence URI and error.
 	UpdateRepairAction(ctx context.Context, a RepairAction) error
