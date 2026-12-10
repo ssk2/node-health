@@ -1,0 +1,48 @@
+# CLAUDE.md
+
+Node health service for H100-class GPU fleets, built as an interview demo. It detects GPU and host faults, keeps every machine in an explicit state, escalates through repairs, and reports bad hardware to the cloud provider.
+
+- **Design:** [docs/DESIGN.md](docs/DESIGN.md) is the agreed source of truth for states, schema, actions and policy. Read it before changing behaviour. If code needs to diverge from it, update the doc in the same PR.
+- **Plan:** [docs/PLAN.md](docs/PLAN.md) has the test bed, demo script, delivery order and infra turn-up checklists. Tick items there as they land.
+
+## Components
+
+| Binary | Role |
+| --- | --- |
+| `cmd/node-monitor` | DaemonSet. Watches kmsg, DCGM/NVML, journald and sysfs; writes events to Spanner. Never changes node state. |
+| `cmd/node-preflight` | Correctness checks run on every node entering UNTESTED (always runs). |
+| `cmd/node-health-controller` | State machine, escalation ladder, fleet brake, repair actions, CSP client. The only writer of machine state, taints and labels. |
+| `cmd/node-health-dash` | Dashboard over Spanner. |
+| `cmd/csp-mock` | Mock CSP API modelled on GCE `reportHostAsFaulty`. |
+| `cmd/nhctl` | Operator and demo CLI (inject faults, user quarantine, inspect machines). |
+
+## Layout
+
+```
+cmd/<component>/        main packages, thin
+pkg/fsm/                states and legal transitions
+pkg/policy/             YAML escalation ladder, budgets, soak, fleet brake
+pkg/store/              Spanner access; schema DDL in pkg/store/schema/
+pkg/profile/            accelerator profiles: nvidia/, fake/ (google/, aws/ later)
+pkg/csp/                CSP client interface, GCE and mock implementations
+pkg/events/             shared event and signature types
+deploy/helm/            one chart for the stack
+hack/                   one-off scripts (k3d cluster, GKE turn-up)
+```
+
+## Rules
+
+- **Single writer.** Only the controller changes machine state, cordons, taints or labels. node-monitor and preflight write events and results only.
+- **Every repair path returns through UNTESTED**, and preflight always runs there.
+- **Accelerator-specific code lives in `pkg/profile/<vendor>`.** Core packages must not import a vendor profile; they use the profile interface.
+- **Repairs are never executed for real.** On GKE the controller runs dry-run (logs and records the action). In k3d, actions are simulated against k3d containers and the fake profile.
+- **Machine identity is the hardware, not the node name.** Key by machine UUID; on cloud VMs identity is the GPU serial set plus GCE physicalHost.
+- **Out of scope:** onboarding TPU/Trainium, reusable cluster-creation tooling, alerting and paging, executing real repairs, operator hold, burn-in of new hardware, Pub/Sub ingest.
+
+## Development
+
+- Go throughout (latest stable). Format with `gofmt`, vet with `go vet ./...`.
+- `go test ./...` must pass without network or GPUs. Use the `fake` profile and the Spanner emulator (`SPANNER_EMULATOR_HOST`) for store tests; skip emulator tests when it is unset.
+- Table-driven tests for the FSM and policy: every transition and ladder step should have a case.
+- Detector parsing tests use captured real log lines as fixtures under `testdata/`.
+- Keep the demo path (`make demo` in k3d) working on main.
