@@ -25,6 +25,10 @@ var (
 	// state_version is not the expected one: someone else moved it first.
 	// The caller re-reads and decides again.
 	ErrVersionConflict = errors.New("store: state version conflict")
+	// ErrNotAttached is returned by Attachment.Check when a node is not, or
+	// is no longer, the one attached to a machine. The caller must not write
+	// to that Node object.
+	ErrNotAttached = errors.New("store: machine is not attached to this node")
 )
 
 // Store is the full contract. Components should accept the narrowest of the
@@ -119,6 +123,9 @@ type Registration struct {
 	Zone               string
 	TopologyGroupID    string
 	NodeName           string
+	// NodeUID is the UID of the Kubernetes Node object node-monitor is
+	// running on. Required.
+	NodeUID string
 	// Devices is the inventory. MachineID on each is ignored.
 	Devices []Device
 	SeenAt  time.Time
@@ -136,7 +143,8 @@ type NodeWriter interface {
 	// unknown identity inserts a new machine in fsm.Initial (UNTESTED); that
 	// insert is a registration, not a transition.
 	//
-	// The node's NodeAttachments row is then pointed at the machine. If it
+	// The node's NodeAttachments row is then pointed at the machine, with the
+	// Node UID from the registration. If it
 	// pointed at another machine, that one is displaced: its row is left
 	// untouched, it shows up in ListDisplacedMachines, and the controller
 	// retires it. The node name and CSP instance ID may therefore repeat

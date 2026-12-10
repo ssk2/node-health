@@ -24,6 +24,7 @@ CREATE NULL_FILTERED INDEX MachinesBySerial ON Machines(host_serial);  -- lookup
 -- hardware; this is the only place a node or instance maps to one machine.
 CREATE TABLE NodeAttachments (
   node_name       STRING(253) NOT NULL,
+  node_uid        STRING(36) NOT NULL,   -- Kubernetes Node UID; changes when the Node object is recreated
   machine_id      STRING(36) NOT NULL,
   csp             STRING(16),
   csp_instance_id STRING(128),

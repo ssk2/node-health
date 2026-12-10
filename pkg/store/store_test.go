@@ -165,6 +165,41 @@ func TestTransitionRequestValidate(t *testing.T) {
 	}
 }
 
+// TestAttachmentCheck covers the guard every node write must pass. The cases
+// are the ways a node name can stop meaning the machine the controller is
+// acting for.
+func TestAttachmentCheck(t *testing.T) {
+	a := Attachment{NodeName: "gpu-node-1", NodeUID: "uid-2", MachineID: "m-new"}
+	cases := []struct {
+		name               string
+		machine, node, uid string
+		ok                 bool
+	}{
+		{"attached", "m-new", "gpu-node-1", "uid-2", true},
+		{"old hardware, same node name", "m-old", "gpu-node-1", "uid-2", false},
+		{"node recreated under the same name", "m-new", "gpu-node-1", "uid-3", false},
+		{"different node", "m-new", "gpu-node-9", "uid-2", false},
+		{"no machine", "", "gpu-node-1", "uid-2", false},
+		{"no node name", "m-new", "", "uid-2", false},
+		{"no UID read from the live node", "m-new", "gpu-node-1", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := a.Check(c.machine, c.node, c.uid)
+			if c.ok && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !c.ok && !errors.Is(err, ErrNotAttached) {
+				t.Fatalf("want ErrNotAttached, got %v", err)
+			}
+		})
+	}
+	// A machine with no attachment at all (zero value) owns no node.
+	if err := (Attachment{}).Check("m-new", "gpu-node-1", "uid-2"); !errors.Is(err, ErrNotAttached) {
+		t.Errorf("zero attachment: want ErrNotAttached, got %v", err)
+	}
+}
+
 func TestStatusHelpers(t *testing.T) {
 	for s, want := range map[ActionStatus]bool{ActionPending: false, ActionRunning: false, ActionSucceeded: true, ActionFailed: true, ActionTimedOut: true} {
 		if s.Finished() != want {

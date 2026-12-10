@@ -41,8 +41,6 @@ type Effect struct {
 	Taint *Taint
 	// Cordon marks the node unschedulable.
 	Cordon bool
-	// DeleteNode means the node object is (or may be) removed.
-	DeleteNode bool
 }
 
 // HealthTaintKeys lists every taint key the controller owns, so it can remove
@@ -52,8 +50,14 @@ func HealthTaintKeys() []string {
 }
 
 // EffectOf returns the Kubernetes effect for a state, per the design's state
-// table.
-func EffectOf(s State) Effect {
+// table. The second result is false for RETIRED, which has no node effect:
+// a machine is only retired once its node is attached to different hardware,
+// so that Node object belongs to another machine and must not be touched.
+//
+// No state deletes a node. Deleting one is an explicit repair action
+// (recreate), and like every node write it must first pass
+// store.Attachment.Check.
+func EffectOf(s State) (Effect, bool) {
 	e := Effect{Label: string(s)}
 	switch s {
 	case Untested:
@@ -68,9 +72,8 @@ func EffectOf(s State) Effect {
 		e.Cordon = true
 	case CSPRepair:
 		e.Cordon = true
-	case Retired:
-		e.Cordon = true
-		e.DeleteNode = true
+	default:
+		return Effect{}, false
 	}
-	return e
+	return e, true
 }

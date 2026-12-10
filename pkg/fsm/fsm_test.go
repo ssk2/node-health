@@ -166,23 +166,24 @@ func TestInvariants(t *testing.T) {
 
 func TestEffectOf(t *testing.T) {
 	cases := []struct {
-		state      State
-		taintKey   string
-		effect     TaintEffect
-		cordon     bool
-		deleteNode bool
+		state    State
+		taintKey string
+		effect   TaintEffect
+		cordon   bool
 	}{
-		{Untested, TaintUntested, NoSchedule, false, false},
-		{Healthy, "", "", false, false},
-		{Degraded, TaintDegraded, NoSchedule, false, false},
-		{Quarantined, TaintQuarantined, NoExecute, false, false},
-		{Repairing, TaintQuarantined, NoExecute, true, false},
-		{CSPRepair, "", "", true, false},
-		{Retired, "", "", true, true},
+		{Untested, TaintUntested, NoSchedule, false},
+		{Healthy, "", "", false},
+		{Degraded, TaintDegraded, NoSchedule, false},
+		{Quarantined, TaintQuarantined, NoExecute, false},
+		{Repairing, TaintQuarantined, NoExecute, true},
+		{CSPRepair, "", "", true},
 	}
 	for _, c := range cases {
 		t.Run(string(c.state), func(t *testing.T) {
-			e := EffectOf(c.state)
+			e, ok := EffectOf(c.state)
+			if !ok {
+				t.Fatal("state should have a node effect")
+			}
 			if e.Label != string(c.state) {
 				t.Errorf("label = %q", e.Label)
 			}
@@ -192,9 +193,24 @@ func TestEffectOf(t *testing.T) {
 			if e.Taint != nil && (e.Taint.Key != c.taintKey || e.Taint.Effect != c.effect || e.Taint.Value != TaintValue) {
 				t.Errorf("taint = %+v, want %s:%s", *e.Taint, c.taintKey, c.effect)
 			}
-			if e.Cordon != c.cordon || e.DeleteNode != c.deleteNode {
-				t.Errorf("cordon=%v delete=%v, want %v %v", e.Cordon, e.DeleteNode, c.cordon, c.deleteNode)
+			if e.Cordon != c.cordon {
+				t.Errorf("cordon = %v, want %v", e.Cordon, c.cordon)
 			}
 		})
+	}
+	if len(cases) != len(States())-1 {
+		t.Errorf("%d states covered, want every state but RETIRED", len(cases))
+	}
+}
+
+// TestRetiredHasNoNodeEffect guards against retiring old hardware reaching
+// the Node object, which by then belongs to its replacement.
+func TestRetiredHasNoNodeEffect(t *testing.T) {
+	e, ok := EffectOf(Retired)
+	if ok || e != (Effect{}) {
+		t.Errorf("EffectOf(RETIRED) = %+v, %v; want no effect", e, ok)
+	}
+	if _, ok := EffectOf("NOPE"); ok {
+		t.Error("an unknown state must have no node effect")
 	}
 }

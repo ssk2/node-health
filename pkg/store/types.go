@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/ssk2/node-health/pkg/csp"
@@ -40,11 +41,36 @@ type Machine struct {
 // Machines keeps every piece of hardware a node or instance has ever been;
 // this is the current mapping.
 type Attachment struct {
-	NodeName      string
+	NodeName string
+	// NodeUID is the Kubernetes Node object's UID. A node recreated under
+	// the same name gets a new one.
+	NodeUID       string
 	MachineID     string
 	CSP           string
 	CSPInstanceID string
 	AttachedAt    time.Time // commit timestamp
+}
+
+// Check reports whether the controller may write to a Node object on behalf
+// of a machine: the attachment must name that machine, and the live Node
+// must be the one that was attached (same name and UID). It returns an error
+// wrapping ErrNotAttached otherwise.
+//
+// Old and new hardware can share a node name, so every taint, label, cordon,
+// drain, reboot and node deletion must pass this check first, using the UID
+// read from the live Node object in the same reconcile.
+func (a Attachment) Check(machineID, liveNodeName, liveNodeUID string) error {
+	switch {
+	case machineID == "" || liveNodeName == "" || liveNodeUID == "":
+		return fmt.Errorf("store: machine ID, node name and node UID are all required: %w", ErrNotAttached)
+	case a.MachineID != machineID:
+		return fmt.Errorf("store: node %s is attached to machine %q, not %q: %w", a.NodeName, a.MachineID, machineID, ErrNotAttached)
+	case a.NodeName != liveNodeName:
+		return fmt.Errorf("store: machine %s is attached to node %q, not %q: %w", machineID, a.NodeName, liveNodeName, ErrNotAttached)
+	case a.NodeUID != liveNodeUID:
+		return fmt.Errorf("store: node %s was recreated (UID %q, attached %q): %w", a.NodeName, liveNodeUID, a.NodeUID, ErrNotAttached)
+	}
+	return nil
 }
 
 // Device is a Devices row.
