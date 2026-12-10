@@ -32,16 +32,23 @@ func TestTransitionMatrix(t *testing.T) {
 	legal := map[[2]State]Trigger{
 		{Untested, Healthy}:      PreflightPass,
 		{Untested, Quarantined}:  PreflightFail,
+		{Untested, Retired}:      IdentityChanged,
 		{Healthy, Degraded}:      SoftRule,
 		{Healthy, Quarantined}:   HardRule,
+		{Healthy, Untested}:      NodeRejoined,
+		{Healthy, Retired}:       IdentityChanged,
 		{Degraded, Repairing}:    DrainedOrDeadline,
 		{Degraded, Quarantined}:  Escalation,
+		{Degraded, Untested}:     NodeRejoined,
+		{Degraded, Retired}:      IdentityChanged,
 		{Quarantined, Repairing}: BudgetLeft,
 		{Quarantined, CSPRepair}: BudgetSpent,
+		{Quarantined, Retired}:   IdentityChanged,
 		{Repairing, Quarantined}: RepairFailed,
 		{Repairing, Untested}:    RepairDone,
+		{Repairing, Retired}:     IdentityChanged,
 		{CSPRepair, Untested}:    HostReturned,
-		{CSPRepair, Retired}:     HardwareReplaced,
+		{CSPRepair, Retired}:     IdentityChanged,
 	}
 	if len(Transitions()) != len(legal) {
 		t.Fatalf("Transitions() has %d edges, want %d", len(Transitions()), len(legal))
@@ -86,11 +93,11 @@ func TestNext(t *testing.T) {
 		from State
 		want []State
 	}{
-		{Untested, []State{Healthy, Quarantined}},
-		{Healthy, []State{Degraded, Quarantined}},
-		{Degraded, []State{Repairing, Quarantined}},
-		{Quarantined, []State{Repairing, CSPRepair}},
-		{Repairing, []State{Quarantined, Untested}},
+		{Untested, []State{Healthy, Quarantined, Retired}},
+		{Healthy, []State{Degraded, Quarantined, Untested, Retired}},
+		{Degraded, []State{Repairing, Quarantined, Untested, Retired}},
+		{Quarantined, []State{Repairing, CSPRepair, Retired}},
+		{Repairing, []State{Quarantined, Untested, Retired}},
 		{CSPRepair, []State{Untested, Retired}},
 		{Retired, nil},
 	}
@@ -123,9 +130,33 @@ func TestInvariants(t *testing.T) {
 			t.Errorf("%s -> HEALTHY bypasses UNTESTED", tr.From)
 		}
 	}
-	// Each trigger names exactly one edge.
+	// Identity change is the only way to RETIRED, and every other state has it.
+	retirable := 0
+	for _, tr := range Transitions() {
+		if tr.To == Retired {
+			retirable++
+			if tr.Trigger != IdentityChanged {
+				t.Errorf("%s -> RETIRED uses %s, want identity_changed", tr.From, tr.Trigger)
+			}
+		} else if tr.Trigger == IdentityChanged {
+			t.Errorf("%s -> %s must not use identity_changed", tr.From, tr.To)
+		}
+	}
+	if retirable != len(States())-1 {
+		t.Errorf("%d states can reach RETIRED, want %d", retirable, len(States())-1)
+	}
+	// A rejoining node only resets machines that were schedulable or draining.
+	for _, tr := range Transitions() {
+		if tr.Trigger == NodeRejoined && (tr.To != Untested || (tr.From != Healthy && tr.From != Degraded)) {
+			t.Errorf("node_rejoined on %s -> %s", tr.From, tr.To)
+		}
+	}
+	// Apart from the two multi-state triggers, each trigger names one edge.
 	seen := map[Trigger]bool{}
 	for _, tr := range Transitions() {
+		if tr.Trigger == IdentityChanged || tr.Trigger == NodeRejoined {
+			continue
+		}
 		if seen[tr.Trigger] {
 			t.Errorf("trigger %s used twice", tr.Trigger)
 		}
