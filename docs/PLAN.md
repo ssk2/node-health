@@ -1,0 +1,58 @@
+# Node health plan
+
+Test bed, delivery order and infrastructure turn-up for the design in [DESIGN.md](DESIGN.md).
+
+## Test bed
+
+The k3d test bed runs the real controller, Spanner emulator, dashboard and CSP mock unchanged. Only the node side is faked: a `fake-h100-8` accelerator profile gives each k3d agent 8 synthetic GPUs with stable serials, and its detectors read from a per-node fault injector instead of kmsg and DCGM.
+
+- **Fault injection.** `nhctl inject <node> xid 79 --gpu 3` writes synthetic `NVRM: Xid` lines and counter changes that flow through the same parsing and dedupe code as production.
+- **Actions are real where they can be.** `reboot` restarts the k3d agent container (new boot ID, node goes NotReady then Ready). `recreate` deletes the agent and adds a fresh one with new serials. `gpu_reset` clears the fake GPU's injected state.
+- **Fake preflight** honours injected faults (e.g. a planted SDC flag fails the checksum test) so UNTESTED paths are exercised.
+
+## Demo script
+
+Run it with `make demo` (about 5 minutes): create a 1-server, 4-agent cluster; install everything; then walk four scenarios with the dashboard open.
+
+1. New nodes boot UNTESTED, pass preflight, go HEALTHY.
+2. Xid 63 on one GPU: DEGRADED, drain on idle, `gpu_reset`, re-preflight, HEALTHY.
+3. Xid 79 twice in a week: QUARANTINED, `reboot`, recurrence, `csp_report`, mock replaces the host, old machine RETIRED, new machine UNTESTED.
+4. Inject Xid 79 on 3 of 4 nodes at once: the fleet brake trips and halts automation instead of draining the cluster.
+
+## Delivery order
+
+1. [x] Agree the design doc (schema, actions, open questions).
+2. Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
+3. Parallel worktrees: node-monitor and fake profile; controller (FSM, policy, actions); Spanner store and migrations; dashboard; CSP mock and preflight.
+4. k3d test bed and demo script.
+5. GKE integration: one GPU node, real Spanner, real NVIDIA profile, dashboard behind IAP.
+6. Stretch: component preflight suite; recidivism and CSP case tabs; user quarantine and the analysis agent (user quarantine is cheap and could move earlier).
+
+## Infrastructure turn-up
+
+These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope).
+
+### Local (k3d)
+
+- [ ] Install k3d, kubectl and helm; script a 1-server, 4-agent cluster with the GPU-pool taint and profile labels on agents
+- [ ] Local image registry wired into k3d
+- [ ] Spanner emulator Deployment, schema applied on startup
+- [ ] Helm install of the stack with the `fake-h100-8` profile
+
+### GCP (integration)
+
+- [ ] GCP project and billing; enable Compute, GKE, Spanner, Cloud Storage, Artifact Registry and IAP APIs
+- [ ] GPU quota for `a3-highgpu-1g` (Spot or flex-start) in one region; L4 quota as fallback
+- [ ] GKE Standard cluster with a CPU node pool for the controller, dashboard and CSP mock
+- [ ] GPU node pool: managed driver install, `untested` taint, profile label
+- [ ] Disable GKE node auto-repair on the GPU pool (`--no-enable-autorepair`); leave it on for the CPU pool
+- [ ] DCGM host engine DaemonSet on GPU nodes
+- [ ] Spanner regional instance (100 PU), database, schema applied
+- [ ] GCS bucket for evidence bundles
+- [ ] Workload Identity service accounts: node-monitor (Spanner write), controller (Spanner read-write, GCS write), dashboard (Spanner read)
+- [ ] Artifact Registry repo; build and push images
+- [ ] Helm install with the real NVIDIA profile and controller in dry-run mode
+- [ ] IAP in front of the dashboard
+- [ ] Optional: Managed Service for Prometheus
+- [ ] Teardown script, so the GPU node is not left running
+
