@@ -194,8 +194,10 @@ func (p *Policy) Validate() error {
 	if p.Profile == "" {
 		return fmt.Errorf("policy: profile is required")
 	}
-	if p.FleetBrake.MaxPercent < 0 || p.FleetBrake.MaxPercent > 100 {
-		return fmt.Errorf("policy: fleetBrake.maxPercent must be between 0 and 100")
+	// Written as "not in range" so NaN, which fails every comparison, is
+	// rejected too. A NaN threshold would make the brake never trip.
+	if pct := p.FleetBrake.MaxPercent; !(pct >= 0 && pct <= 100) {
+		return fmt.Errorf("policy: fleetBrake.maxPercent must be a number between 0 and 100, got %v", pct)
 	}
 	if len(p.Rules) == 0 {
 		return fmt.Errorf("policy: at least one rule is required")
