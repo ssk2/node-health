@@ -80,34 +80,36 @@ stateDiagram-v2
   UNTESTED --> QUARANTINED: preflight fail
   HEALTHY --> DEGRADED: soft rule
   HEALTHY --> QUARANTINED: hard rule
+  HEALTHY --> UNTESTED: node rejoined
   DEGRADED --> REPAIRING: drained or deadline
   DEGRADED --> QUARANTINED: escalation
+  DEGRADED --> UNTESTED: node rejoined
   QUARANTINED --> REPAIRING: budget left
   REPAIRING --> QUARANTINED: failed or timeout
   REPAIRING --> UNTESTED: repair done, always re-test
   QUARANTINED --> CSP_REPAIR: budget spent
   CSP_REPAIR --> UNTESTED: repaired host returned
-  CSP_REPAIR --> RETIRED: hw replaced
+  CSP_REPAIR --> RETIRED: identity changed
   RETIRED --> [*]
 ```
 
-Green is schedulable, amber is draining, red is evicted. Local repair loops between QUARANTINED and REPAIRING until the retry budget runs out, then the CSP takes over.
+Green is schedulable, amber is draining, red is evicted. Local repair loops between QUARANTINED and REPAIRING until the retry budget runs out, then the CSP takes over. Not drawn, to keep the diagram readable: `identity changed` leads to RETIRED from every other state, not only CSP\_REPAIR.
 
 | State | Meaning | Kubernetes effect | Exits |
 | --- | --- | --- | --- |
 | UNTESTED | New, recreated, or just repaired. Preflight pending or running. | Taint `untested:NoSchedule` (registered at kubelet start) | HEALTHY on pass; QUARANTINED on fail |
-| HEALTHY | In the schedulable pool. | No health taint; label `state=HEALTHY` | DEGRADED on a soft rule; QUARANTINED on a hard rule |
-| DEGRADED | Usable, but a deferred action is owed (e.g. Xid 63 row remap needs a GPU reset; a NIC is flapping). | Taint `degraded:NoSchedule`; running pods finish | REPAIRING when idle or at the drain deadline; QUARANTINED on escalation |
+| HEALTHY | In the schedulable pool. | No health taint; label `state=HEALTHY` | DEGRADED on a soft rule; QUARANTINED on a hard rule; UNTESTED if its node was deleted and the same hardware rejoins |
+| DEGRADED | Usable, but a deferred action is owed (e.g. Xid 63 row remap needs a GPU reset; a NIC is flapping). | Taint `degraded:NoSchedule`; running pods finish | REPAIRING when idle or at the drain deadline; QUARANTINED on escalation; UNTESTED if its node was deleted and the same hardware rejoins |
 | QUARANTINED | Hard fault. Waiting for the policy to pick an action. | Taint `quarantined:NoExecute`; pods evicted | REPAIRING if retry budget remains; CSP\_REPAIR if exhausted or the rule says go straight to the CSP |
 | REPAIRING | A local action is in flight (GPU reset, reboot, recreate). | Cordoned; `quarantined:NoExecute` kept | UNTESTED on success; QUARANTINED on failure or timeout |
-| CSP\_REPAIR | Reported to the CSP; waiting for host repair or replacement. | Cordoned; node may be deleted | UNTESTED when the CSP returns the host; RETIRED if replaced with new hardware |
-| RETIRED | Terminal. Hardware replaced, or recidivism limit hit. | Node deleted | None |
+| CSP\_REPAIR | Reported to the CSP; waiting for host repair or replacement. | Cordoned; node may be deleted | UNTESTED when the same hardware returns; RETIRED if the node returns as different hardware |
+| RETIRED | Terminal. The node this machine was on came back as different hardware. | Node deleted | None |
 
 **Rules that keep it safe**
 
 - **Fleet-wide brake.** The controller refuses to move more than N% of a pool (default 5%) into QUARANTINED or REPAIRING within a window. A driver bug or bad rollout looks like a mass hardware failure, and the brake halts automation and flags it on the dashboard instead of draining the fleet.
 - **Retry budget per fault signature.** The budget is counted per (machine, signature) over a window, e.g. two reboots for the same Xid within 7 days, then CSP\_REPAIR. This is the "rebooted twice and the same error shows up, repair it" rule from the brief, expressed as data.
-- **Identity change is a new machine.** node-monitor checks host and GPU serials at startup. If they differ from the Machine the node last mapped to (common after a GCE host repair, where the VM keeps its name), the old Machine is closed out as RETIRED and a new Machine starts in UNTESTED. Serials live in Spanner (`Machines.host_serial`, `Devices.serial` and `Devices.uuid`). On cloud VMs the DMI host serial is virtual, so the identity check uses the set of GPU serials plus GCE's `physicalHost` attribute. Registering a machine is the one write node-monitor makes to `Machines`: for an identity it has not seen, it inserts the row in UNTESTED with its devices. It never changes the state of an existing row; closing out the old Machine is the controller's transition.
+- **Identity change is a new machine.** node-monitor checks host and GPU serials at startup. If they differ from the Machine the node last mapped to (common after a GCE host repair, where the VM keeps its name), the old Machine is closed out as RETIRED, whatever state it was in, and a new Machine starts in UNTESTED. This is the only way to RETIRED: it is positive evidence the hardware is gone, and it is also the only replacement signal GCE gives, since `reportHostAsFaulty` returns an operation and never says "replaced". A machine that is merely absent is never retired. Serials live in Spanner (`Machines.host_serial`, `Devices.serial` and `Devices.uuid`). On cloud VMs the DMI host serial is virtual, so the identity check uses the set of GPU serials plus GCE's `physicalHost` attribute. Registering a machine is the one write node-monitor makes to `Machines`: for an identity it has not seen, it inserts the row in UNTESTED with its devices. It never changes the state of an existing row; closing out the old Machine is the controller's transition.
 - **Lost heartbeat.** A node NotReady past a grace period (default 10 minutes) raises a synthetic `NodeUnreachable` event and goes through the same policy as any other fault.
 
 ## Detection: candidate checks
