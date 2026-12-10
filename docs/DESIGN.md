@@ -274,7 +274,7 @@ CREATE TABLE Machines (
   csp_physical_host STRING(256),           -- GCE resourceStatus.physicalHost
   zone              STRING(64),
   topology_group_id STRING(64),
-  node_name         STRING(253),
+  node_name         STRING(253),           -- last node this hardware ran as; current mapping is NodeAttachments
   state             STRING(16) NOT NULL,
   state_version     INT64 NOT NULL,        -- optimistic concurrency for the FSM
   state_since       TIMESTAMP NOT NULL,
@@ -284,8 +284,21 @@ CREATE TABLE Machines (
 ) PRIMARY KEY (machine_id);
 
 CREATE INDEX MachinesByState ON Machines(accelerator_profile, state) STORING (node_name, state_since);
-CREATE UNIQUE NULL_FILTERED INDEX MachinesByInstance ON Machines(csp, csp_instance_id);
+CREATE NULL_FILTERED INDEX MachinesByInstance ON Machines(csp, csp_instance_id);  -- lookup; an instance outlives its hardware
 CREATE NULL_FILTERED INDEX MachinesBySerial ON Machines(host_serial);  -- lookup; not unique across retired epochs
+
+-- Which machine is on each node right now. Machines is the history of the
+-- hardware; this is the only place a node or instance maps to one machine.
+CREATE TABLE NodeAttachments (
+  node_name       STRING(253) NOT NULL,
+  machine_id      STRING(36) NOT NULL,
+  csp             STRING(16),
+  csp_instance_id STRING(128),
+  attached_at     TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+) PRIMARY KEY (node_name);
+
+CREATE UNIQUE INDEX AttachmentsByMachine ON NodeAttachments(machine_id);
+CREATE UNIQUE NULL_FILTERED INDEX AttachmentsByInstance ON NodeAttachments(csp, csp_instance_id);
 
 CREATE TABLE Devices (
   machine_id   STRING(36) NOT NULL,
@@ -398,6 +411,8 @@ CREATE INDEX OpenCases ON CspCases(status, opened_at);
 
 CREATE CHANGE STREAM HealthStream FOR HealthEvents, PreflightRuns, CspCases;
 ```
+
+**Current mapping versus history.** A VM instance and its node name can outlive the hardware under them: after a GCE host repair the same instance ID comes back on different GPUs. So `Machines` allows many rows per instance and per node name, one per piece of hardware that has ever been there, and `NodeAttachments` holds the single current one. When node-monitor registers, one transaction resolves the hardware identity to a `Machines` row (inserting it if new) and points the node's attachment at it. If the attachment pointed at another machine, that machine is now displaced: it is not RETIRED yet, but no node maps to it, and the controller retires it with `identity_changed`.
 
 **Concurrency.** The controller updates `Machines.state` in a read-write transaction that checks `state_version`, inserts the `StateTransitions` row and any `RepairActions` row in the same commit. Two controller replicas, or a controller and a human in the dashboard, cannot race a machine into two states.
 

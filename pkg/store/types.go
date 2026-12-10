@@ -23,8 +23,10 @@ type Machine struct {
 	CSPPhysicalHost    string
 	Zone               string
 	TopologyGroupID    string
-	NodeName           string
-	State              fsm.State
+	// NodeName is the last node this hardware ran as. It is history: the
+	// node may now be attached to a different machine.
+	NodeName string
+	State    fsm.State
 	// StateVersion is the optimistic concurrency token for the FSM. It goes
 	// up by one on every transition.
 	StateVersion  int64
@@ -32,6 +34,17 @@ type Machine struct {
 	FirstSeen     time.Time
 	LastHeartbeat time.Time
 	UpdatedAt     time.Time
+}
+
+// Attachment is a NodeAttachments row: the one machine on a node right now.
+// Machines keeps every piece of hardware a node or instance has ever been;
+// this is the current mapping.
+type Attachment struct {
+	NodeName      string
+	MachineID     string
+	CSP           string
+	CSPInstanceID string
+	AttachedAt    time.Time // commit timestamp
 }
 
 // Device is a Devices row.

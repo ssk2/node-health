@@ -26,8 +26,8 @@ func ddl(t *testing.T) []string {
 // design's schema section.
 func TestSchemaObjects(t *testing.T) {
 	want := map[string][]string{
-		"TABLE":         {"Machines", "Devices", "HealthEvents", "StateTransitions", "RepairActions", "PreflightRuns", "PreflightResults", "CspCases"},
-		"INDEX":         {"MachinesByState", "MachinesByInstance", "MachinesBySerial", "DevicesBySerial", "EventsBySignature", "CasesByMachine", "OpenCases"},
+		"TABLE":         {"Machines", "NodeAttachments", "Devices", "HealthEvents", "StateTransitions", "RepairActions", "PreflightRuns", "PreflightResults", "CspCases"},
+		"INDEX":         {"MachinesByState", "MachinesByInstance", "MachinesBySerial", "AttachmentsByMachine", "AttachmentsByInstance", "DevicesBySerial", "EventsBySignature", "CasesByMachine", "OpenCases"},
 		"CHANGE STREAM": {"HealthStream"},
 	}
 	re := regexp.MustCompile(`^CREATE (?:UNIQUE )?(?:NULL_FILTERED )?(TABLE|INDEX|CHANGE STREAM) (\w+)`)
@@ -46,6 +46,37 @@ func TestSchemaObjects(t *testing.T) {
 	for kind, names := range want {
 		if strings.Join(got[kind], ",") != strings.Join(names, ",") {
 			t.Errorf("%s: got %v, want %v", kind, got[kind], names)
+		}
+	}
+}
+
+// TestInstanceIsUniqueOnlyWhileAttached guards the hardware-replacement
+// path: a repaired host keeps its instance ID and node name on new hardware,
+// so Machines must accept a second row for them. Only the current mapping in
+// NodeAttachments is unique.
+func TestInstanceIsUniqueOnlyWhileAttached(t *testing.T) {
+	unique := map[string]string{} // index name -> "Table(columns)"
+	re := regexp.MustCompile(`^CREATE UNIQUE (?:NULL_FILTERED )?INDEX (\w+) ON (\w+\([^)]*\))`)
+	for _, s := range ddl(t) {
+		if m := re.FindStringSubmatch(s); m != nil {
+			unique[m[1]] = m[2]
+		}
+	}
+	want := map[string]string{
+		"AttachmentsByMachine":  "NodeAttachments(machine_id)",
+		"AttachmentsByInstance": "NodeAttachments(csp, csp_instance_id)",
+	}
+	if len(unique) != len(want) {
+		t.Errorf("unique indexes = %v, want %v", unique, want)
+	}
+	for name, on := range want {
+		if unique[name] != on {
+			t.Errorf("unique index %s is on %q, want %q", name, unique[name], on)
+		}
+	}
+	for _, s := range ddl(t) {
+		if strings.HasPrefix(s, "CREATE TABLE NodeAttachments ") && !strings.HasSuffix(s, "PRIMARY KEY (node_name)") {
+			t.Errorf("NodeAttachments must be keyed by node_name alone:\n%s", s)
 		}
 	}
 }

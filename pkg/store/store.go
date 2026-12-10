@@ -80,9 +80,15 @@ type EventCursor struct {
 // Results are newest first unless stated otherwise.
 type Reader interface {
 	GetMachine(ctx context.Context, machineID string) (Machine, error)
-	// GetMachineByNode returns the machine currently mapped to a node name,
-	// ignoring RETIRED machines.
+	// GetMachineByNode returns the machine attached to a node right now, from
+	// NodeAttachments. Earlier hardware under the same node name is ignored.
 	GetMachineByNode(ctx context.Context, nodeName string) (Machine, error)
+	// GetAttachment returns a node's current attachment.
+	GetAttachment(ctx context.Context, nodeName string) (Attachment, error)
+	// ListDisplacedMachines returns machines that are not RETIRED but whose
+	// node is now attached to a different machine: the hardware under that
+	// node changed. The controller retires each with fsm.IdentityChanged.
+	ListDisplacedMachines(ctx context.Context) ([]Machine, error)
 	ListMachines(ctx context.Context, f MachineFilter) ([]Machine, error)
 	ListDevices(ctx context.Context, machineID string) ([]Device, error)
 
@@ -121,15 +127,25 @@ type Registration struct {
 // NodeWriter is the write side for node-monitor and node-preflight. Nothing
 // here changes the state of an existing machine.
 type NodeWriter interface {
-	// RegisterMachine resolves a hardware identity to a machine and records
-	// its inventory. Identity is the host serial, or on cloud VMs the set of
-	// GPU serials plus the CSP physical host. A known identity returns the
-	// existing machine with node name, instance and device last_seen
-	// refreshed. An unknown identity inserts a new machine in fsm.Initial
-	// (UNTESTED); that insert is a registration, not a transition. If the
-	// node name was mapped to a different machine, that machine is left
-	// alone: the controller sees two machines on one node and retires the
-	// old one.
+	// RegisterMachine resolves a hardware identity to a machine, records its
+	// inventory and attaches the node to it, all in one transaction.
+	//
+	// Identity is the host serial, or on cloud VMs the set of GPU serials
+	// plus the CSP physical host. A known identity returns the existing
+	// machine with node name, instance and device last_seen refreshed. An
+	// unknown identity inserts a new machine in fsm.Initial (UNTESTED); that
+	// insert is a registration, not a transition.
+	//
+	// The node's NodeAttachments row is then pointed at the machine. If it
+	// pointed at another machine, that one is displaced: its row is left
+	// untouched, it shows up in ListDisplacedMachines, and the controller
+	// retires it. The node name and CSP instance ID may therefore repeat
+	// across Machines rows, and are unique only in NodeAttachments. If the
+	// machine was attached under another node name, that attachment is
+	// removed.
+	//
+	// Implementations must test two hardware identities registering in turn
+	// under the same node name and CSP instance ID.
 	RegisterMachine(ctx context.Context, r Registration) (Machine, error)
 	// Heartbeat sets Machines.last_heartbeat.
 	Heartbeat(ctx context.Context, machineID string, at time.Time) error
@@ -195,8 +211,9 @@ type ControllerWriter interface {
 	// StateTransitions row and any RepairActions row. It returns the updated
 	// machine, or ErrVersionConflict if the version has moved.
 	Transition(ctx context.Context, req TransitionRequest) (Machine, error)
-	// DetachNode clears Machines.node_name when a machine's Node object was
-	// deleted without a fault (scale-down, Spot preemption). The state and
+	// DetachNode deletes the machine's NodeAttachments row and clears
+	// Machines.node_name when its Node object was deleted without a fault
+	// (scale-down, Spot preemption). The state and
 	// state_version do not change. RegisterMachine attaches the node again
 	// if the same hardware comes back.
 	DetachNode(ctx context.Context, machineID string) error
