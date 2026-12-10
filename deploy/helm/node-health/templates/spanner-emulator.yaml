@@ -1,0 +1,47 @@
+{{- if .Values.spannerEmulator.enabled }}
+{{- $c := dict "ctx" . "name" "spanner-emulator" }}
+# k3d only. State is in memory: restarting the pod loses the database, and
+# applying the schema on startup is still to do (docs/PLAN.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spanner-emulator
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+    {{- include "node-health.selector" $c | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "node-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "node-health.selector" $c | nindent 8 }}
+    spec:
+      affinity:
+        {{- include "node-health.controlPlaneAffinity" . | nindent 8 }}
+      containers:
+        - name: emulator
+          image: {{ .Values.spannerEmulator.image }}
+          ports:
+            - { name: grpc, containerPort: 9010 }
+            - { name: rest, containerPort: 9020 }
+          readinessProbe:
+            tcpSocket: { port: grpc }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spanner-emulator
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "node-health.selector" $c | nindent 4 }}
+  ports:
+    - { name: grpc, port: 9010, targetPort: grpc }
+    - { name: rest, port: 9020, targetPort: rest }
+{{- end }}

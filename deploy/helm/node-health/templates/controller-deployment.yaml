@@ -1,0 +1,66 @@
+{{- $c := dict "ctx" . "name" "node-health-controller" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-health-controller
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+    {{- include "node-health.selector" $c | nindent 4 }}
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels:
+      {{- include "node-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "node-health.selector" $c | nindent 8 }}
+      annotations:
+        checksum/policy: {{ include (print $.Template.BasePath "/policy-configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: node-health-controller
+      affinity:
+        {{- include "node-health.controlPlaneAffinity" . | nindent 8 }}
+      containers:
+        - name: controller
+          image: {{ include "node-health.image" $c }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: NODE_HEALTH_PROFILE
+              value: {{ .Values.profile | quote }}
+            - name: NODE_HEALTH_POLICY_FILE
+              value: /etc/node-health/policy/{{ .Values.policy.file }}
+            - name: NODE_HEALTH_DRY_RUN
+              value: {{ .Values.controller.dryRun | quote }}
+            - name: NODE_HEALTH_PREFLIGHT_IMAGE
+              value: {{ include "node-health.image" (dict "ctx" . "name" "node-preflight") }}
+            - name: NODE_HEALTH_CSP
+              value: {{ .Values.csp.provider | quote }}
+            {{- if eq .Values.csp.provider "mock" }}
+            - name: NODE_HEALTH_CSP_URL
+              value: http://csp-mock.{{ .Release.Namespace }}.svc
+            {{- end }}
+            {{- include "node-health.spannerEnv" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          {{- include "node-health.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.controller.resources | nindent 12 }}
+          volumeMounts:
+            - { name: policy, mountPath: /etc/node-health/policy, readOnly: true }
+      volumes:
+        - name: policy
+          configMap: { name: node-health-policy }
+---
+# API for nhctl and the dashboard's write actions.
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-health-controller
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "node-health.selector" $c | nindent 4 }}
+  ports:
+    - { name: http, port: 80, targetPort: http }

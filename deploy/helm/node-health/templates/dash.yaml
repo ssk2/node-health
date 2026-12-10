@@ -1,0 +1,47 @@
+{{- $c := dict "ctx" . "name" "node-health-dash" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-health-dash
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+    {{- include "node-health.selector" $c | nindent 4 }}
+spec:
+  replicas: {{ .Values.dash.replicas }}
+  selector:
+    matchLabels:
+      {{- include "node-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "node-health.selector" $c | nindent 8 }}
+    spec:
+      serviceAccountName: node-health-dash
+      affinity:
+        {{- include "node-health.controlPlaneAffinity" . | nindent 8 }}
+      containers:
+        - name: dash
+          image: {{ include "node-health.image" $c }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: NODE_HEALTH_CONTROLLER_URL
+              value: http://node-health-controller.{{ .Release.Namespace }}.svc
+            {{- include "node-health.spannerEnv" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          {{- include "node-health.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.dash.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-health-dash
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.dash.service.type }}
+  selector:
+    {{- include "node-health.selector" $c | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.dash.service.port }}, targetPort: http }
