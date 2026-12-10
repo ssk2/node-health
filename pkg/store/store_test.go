@@ -1,0 +1,148 @@
+package store
+
+import (
+	"errors"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/ssk2/node-health/pkg/csp"
+	"github.com/ssk2/node-health/pkg/events"
+	"github.com/ssk2/node-health/pkg/fsm"
+	"github.com/ssk2/node-health/pkg/store/schema"
+)
+
+func ddl(t *testing.T) []string {
+	t.Helper()
+	stmts, err := schema.Statements()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stmts
+}
+
+// TestSchemaObjects checks the DDL defines exactly the objects in the
+// design's schema section.
+func TestSchemaObjects(t *testing.T) {
+	want := map[string][]string{
+		"TABLE":         {"Machines", "Devices", "HealthEvents", "StateTransitions", "RepairActions", "PreflightRuns", "PreflightResults", "CspCases"},
+		"INDEX":         {"MachinesByState", "MachinesByInstance", "MachinesBySerial", "DevicesBySerial", "EventsBySignature", "CasesByMachine", "OpenCases"},
+		"CHANGE STREAM": {"HealthStream"},
+	}
+	re := regexp.MustCompile(`^CREATE (?:UNIQUE )?(?:NULL_FILTERED )?(TABLE|INDEX|CHANGE STREAM) (\w+)`)
+	got := map[string][]string{}
+	for _, s := range ddl(t) {
+		m := re.FindStringSubmatch(s)
+		if m == nil {
+			t.Errorf("unexpected statement: %.60s", s)
+			continue
+		}
+		got[m[1]] = append(got[m[1]], m[2])
+		if strings.Contains(s, "--") || strings.HasSuffix(s, ";") {
+			t.Errorf("%s %s: comments and semicolons should be stripped", m[1], m[2])
+		}
+	}
+	for kind, names := range want {
+		if strings.Join(got[kind], ",") != strings.Join(names, ",") {
+			t.Errorf("%s: got %v, want %v", kind, got[kind], names)
+		}
+	}
+}
+
+// columnLen returns the N of a "name STRING(N)" column in a table.
+func columnLen(t *testing.T, table, column string) int {
+	t.Helper()
+	for _, s := range ddl(t) {
+		if !strings.HasPrefix(s, "CREATE TABLE "+table+" ") {
+			continue
+		}
+		m := regexp.MustCompile(`(?m)^\s*` + column + `\s+STRING\((\d+)\)`).FindStringSubmatch(s)
+		if m == nil {
+			break
+		}
+		n, _ := strconv.Atoi(m[1])
+		return n
+	}
+	t.Fatalf("no STRING column %s.%s", table, column)
+	return 0
+}
+
+// TestEnumsFitColumns checks every enum value we store fits its column, so a
+// new state or status cannot be added without widening the schema.
+func TestEnumsFitColumns(t *testing.T) {
+	var values []struct{ table, column, value string }
+	add := func(table, column string, vs ...string) {
+		for _, v := range vs {
+			values = append(values, struct{ table, column, value string }{table, column, v})
+		}
+	}
+	for _, s := range fsm.States() {
+		add("Machines", "state", string(s))
+		add("StateTransitions", "from_state", string(s))
+		add("StateTransitions", "to_state", string(s))
+	}
+	add("HealthEvents", "severity", string(events.Hard), string(events.Soft), string(events.Info))
+	add("HealthEvents", "source", string(events.SourceNodeMonitor), string(events.SourcePreflight), string(events.SourceController), string(events.SourceUser))
+	add("HealthEvents", "signature", strings.Repeat("x", events.MaxSignatureLen))
+	add("RepairActions", "signature", strings.Repeat("x", events.MaxSignatureLen))
+	add("Devices", "kind", string(events.DeviceGPU), string(events.DeviceNIC), string(events.DeviceNVSwitch), string(events.DeviceCPU), string(events.DeviceDIMM))
+	add("RepairActions", "status", string(ActionPending), string(ActionRunning), string(ActionSucceeded), string(ActionFailed), string(ActionTimedOut))
+	add("PreflightRuns", "trigger", string(TriggerNew), string(TriggerPostRepair), string(TriggerPeriodic), string(TriggerManual))
+	add("PreflightRuns", "result", string(PreflightPass), string(PreflightFail), string(PreflightError))
+	add("CspCases", "status", string(CaseOpen), string(CaseAcknowledged), string(CaseInRepair), string(CaseResolved), string(CaseRejected))
+	add("CspCases", "fault_reason", string(csp.BehaviorPerformance), string(csp.BehaviorSilentDataCorruption), string(csp.BehaviorUnrecoverableGPU), string(csp.BehaviorChipError))
+
+	for _, v := range values {
+		if max := columnLen(t, v.table, v.column); len(v.value) > max {
+			t.Errorf("%s.%s is STRING(%d), too short for %q", v.table, v.column, max, v.value)
+		}
+	}
+}
+
+func TestTransitionRequestValidate(t *testing.T) {
+	m := Machine{ID: "m-1", State: fsm.Healthy, StateVersion: 4}
+	good := TransitionRequest{MachineID: "m-1", ExpectedVersion: 4, To: fsm.Quarantined, Actor: ActorController}
+
+	cases := []struct {
+		name   string
+		mutate func(*TransitionRequest)
+		want   error // nil means any error is fine when ok is false
+		ok     bool
+	}{
+		{"legal", func(r *TransitionRequest) {}, nil, true},
+		{"legal with action", func(r *TransitionRequest) { r.Action = &RepairAction{MachineID: "m-1"} }, nil, true},
+		{"stale version", func(r *TransitionRequest) { r.ExpectedVersion = 3 }, ErrVersionConflict, false},
+		{"illegal edge", func(r *TransitionRequest) { r.To = fsm.Repairing }, fsm.ErrIllegalTransition, false},
+		{"same state", func(r *TransitionRequest) { r.To = fsm.Healthy }, fsm.ErrIllegalTransition, false},
+		{"no actor", func(r *TransitionRequest) { r.Actor = "" }, nil, false},
+		{"wrong machine", func(r *TransitionRequest) { r.MachineID = "m-2" }, nil, false},
+		{"action for another machine", func(r *TransitionRequest) { r.Action = &RepairAction{MachineID: "m-2"} }, nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := good
+			c.mutate(&r)
+			err := r.Validate(m)
+			if (err == nil) != c.ok {
+				t.Fatalf("err = %v, want ok=%v", err, c.ok)
+			}
+			if c.want != nil && !errors.Is(err, c.want) {
+				t.Fatalf("err = %v, want %v", err, c.want)
+			}
+		})
+	}
+}
+
+func TestStatusHelpers(t *testing.T) {
+	for s, want := range map[ActionStatus]bool{ActionPending: false, ActionRunning: false, ActionSucceeded: true, ActionFailed: true, ActionTimedOut: true} {
+		if s.Finished() != want {
+			t.Errorf("%s.Finished() = %v", s, !want)
+		}
+	}
+	for s, want := range map[CaseStatus]bool{CaseOpen: false, CaseAcknowledged: false, CaseInRepair: false, CaseResolved: true, CaseRejected: true} {
+		if s.Terminal() != want {
+			t.Errorf("%s.Terminal() = %v", s, !want)
+		}
+	}
+}

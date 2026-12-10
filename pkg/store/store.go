@@ -1,0 +1,203 @@
+// Package store is the data access contract for node-health-db. The Spanner
+// implementation lands in delivery step 3; the schema it runs on is in
+// pkg/store/schema.
+//
+// The interface is split by writer, to hold the single-writer rule in the
+// type system: node-side components get a NodeWriter, which cannot change
+// machine state, and only the controller gets a ControllerWriter.
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ssk2/node-health/pkg/events"
+	"github.com/ssk2/node-health/pkg/fsm"
+	"github.com/ssk2/node-health/pkg/policy"
+)
+
+var (
+	// ErrNotFound is returned when a row does not exist.
+	ErrNotFound = errors.New("store: not found")
+	// ErrVersionConflict is returned by Transition when the machine's
+	// state_version is not the expected one: someone else moved it first.
+	// The caller re-reads and decides again.
+	ErrVersionConflict = errors.New("store: state version conflict")
+)
+
+// Store is the full contract. Components should accept the narrowest of the
+// interfaces below that they need.
+type Store interface {
+	Reader
+	NodeWriter
+	ControllerWriter
+	Close() error
+}
+
+// MachineFilter narrows ListMachines. Zero fields match everything.
+type MachineFilter struct {
+	Profile string
+	Zone    string
+	States  []fsm.State
+}
+
+// EventFilter narrows ListEvents. MachineID or Signature must be set.
+type EventFilter struct {
+	MachineID string
+	Signature events.Signature
+	Since     time.Time
+	Limit     int
+}
+
+// ActionFilter narrows ListRepairActions. MachineID is required. With
+// Signature, Action and Since set it answers the ladder's question: how many
+// attempts of this rung for this (machine, signature) in the window.
+type ActionFilter struct {
+	MachineID string
+	Signature events.Signature
+	Action    policy.Action
+	Since     time.Time
+	Statuses  []ActionStatus
+}
+
+// CaseFilter narrows ListCspCases. Zero fields match everything.
+type CaseFilter struct {
+	MachineID string
+	Statuses  []CaseStatus
+}
+
+// EventCursor marks a position in ingest order for TailEvents. The zero
+// value starts from the beginning.
+type EventCursor struct {
+	IngestedAt time.Time
+	MachineID  string
+	EventID    string
+}
+
+// Reader is the read side, used by the controller, dashboard and nhctl.
+// Results are newest first unless stated otherwise.
+type Reader interface {
+	GetMachine(ctx context.Context, machineID string) (Machine, error)
+	// GetMachineByNode returns the machine currently mapped to a node name,
+	// ignoring RETIRED machines.
+	GetMachineByNode(ctx context.Context, nodeName string) (Machine, error)
+	ListMachines(ctx context.Context, f MachineFilter) ([]Machine, error)
+	ListDevices(ctx context.Context, machineID string) ([]Device, error)
+
+	ListEvents(ctx context.Context, f EventFilter) ([]events.Event, error)
+	// TailEvents returns events ingested after the cursor, oldest first, and
+	// the cursor to pass next time. It is the tail-poll path the controller
+	// uses where change streams are not available.
+	TailEvents(ctx context.Context, after EventCursor, limit int) ([]events.Event, EventCursor, error)
+
+	ListTransitions(ctx context.Context, machineID string, limit int) ([]Transition, error)
+	ListRepairActions(ctx context.Context, f ActionFilter) ([]RepairAction, error)
+
+	ListPreflightRuns(ctx context.Context, machineID string, limit int) ([]PreflightRun, error)
+	ListPreflightResults(ctx context.Context, machineID, runID string) ([]PreflightResult, error)
+
+	GetCspCase(ctx context.Context, caseID string) (CspCase, error)
+	ListCspCases(ctx context.Context, f CaseFilter) ([]CspCase, error)
+}
+
+// Registration is what node-monitor reports about the hardware it is running
+// on at startup.
+type Registration struct {
+	AcceleratorProfile string
+	HostSerial         string
+	CSP                string
+	CSPInstanceID      string
+	CSPPhysicalHost    string
+	Zone               string
+	TopologyGroupID    string
+	NodeName           string
+	// Devices is the inventory. MachineID on each is ignored.
+	Devices []Device
+	SeenAt  time.Time
+}
+
+// NodeWriter is the write side for node-monitor and node-preflight. Nothing
+// here changes the state of an existing machine.
+type NodeWriter interface {
+	// RegisterMachine resolves a hardware identity to a machine and records
+	// its inventory. Identity is the host serial, or on cloud VMs the set of
+	// GPU serials plus the CSP physical host. A known identity returns the
+	// existing machine with node name, instance and device last_seen
+	// refreshed. An unknown identity inserts a new machine in fsm.Initial
+	// (UNTESTED); that insert is a registration, not a transition. If the
+	// node name was mapped to a different machine, that machine is left
+	// alone: the controller sees two machines on one node and retires the
+	// old one.
+	RegisterMachine(ctx context.Context, r Registration) (Machine, error)
+	// Heartbeat sets Machines.last_heartbeat.
+	Heartbeat(ctx context.Context, machineID string, at time.Time) error
+	// AppendEvents inserts events in one batch. Each must pass
+	// events.Event.Validate. Inserting the same (machine, time, id) twice is
+	// not an error, so a batch can be retried.
+	AppendEvents(ctx context.Context, evs []events.Event) error
+
+	// StartPreflightRun inserts a run with no result yet.
+	StartPreflightRun(ctx context.Context, run PreflightRun) error
+	// FinishPreflightRun sets the run's result and finish time and inserts
+	// its per-check results in one commit.
+	FinishPreflightRun(ctx context.Context, run PreflightRun, results []PreflightResult) error
+}
+
+// TransitionRequest asks the store to move a machine to a new state.
+type TransitionRequest struct {
+	MachineID string
+	// ExpectedVersion is the state_version the decision was based on.
+	ExpectedVersion int64
+	To              fsm.State
+	RuleName        string
+	PolicyVersion   string
+	TriggerEventID  string
+	// Actor is "controller" or the email of the user who asked.
+	Actor  string
+	Reason string
+	// Action, if set, is inserted in the same commit as the transition.
+	Action *RepairAction
+}
+
+// ActorController is the Actor for automatic transitions.
+const ActorController = "controller"
+
+// Validate checks the request against the machine's current state.
+// Implementations call it inside the transaction, after reading the row.
+func (r TransitionRequest) Validate(current Machine) error {
+	if r.MachineID == "" || r.MachineID != current.ID {
+		return fmt.Errorf("store: transition for machine %q does not match row %q", r.MachineID, current.ID)
+	}
+	if r.Actor == "" {
+		return errors.New("store: transition needs an actor")
+	}
+	if r.ExpectedVersion != current.StateVersion {
+		return fmt.Errorf("store: machine %s is at version %d, expected %d: %w",
+			current.ID, current.StateVersion, r.ExpectedVersion, ErrVersionConflict)
+	}
+	if err := fsm.Validate(current.State, r.To); err != nil {
+		return err
+	}
+	if r.Action != nil && r.Action.MachineID != r.MachineID {
+		return fmt.Errorf("store: action is for machine %q, transition is for %q", r.Action.MachineID, r.MachineID)
+	}
+	return nil
+}
+
+// ControllerWriter is the write side for the controller, the only component
+// allowed to change machine state.
+type ControllerWriter interface {
+	// Transition moves a machine to a new state in one read-write
+	// transaction: check state_version, reject an illegal edge
+	// (fsm.ErrIllegalTransition), bump the version, and insert the
+	// StateTransitions row and any RepairActions row. It returns the updated
+	// machine, or ErrVersionConflict if the version has moved.
+	Transition(ctx context.Context, req TransitionRequest) (Machine, error)
+	// UpdateRepairAction writes an action's progress: status, finish time,
+	// soak, evidence URI and error.
+	UpdateRepairAction(ctx context.Context, a RepairAction) error
+	// UpsertCspCase inserts or updates a CSP case.
+	UpsertCspCase(ctx context.Context, c CspCase) error
+}
