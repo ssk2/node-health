@@ -67,6 +67,10 @@ func TestSeedRules(t *testing.T) {
 			{ActionRecreate, 1, 7 * day, ""},
 			{ActionNotify, 0, 0, ""},
 		}},
+		{"node-unreachable", events.SigHostNodeUnreachable, fsm.Quarantined, 7 * day, 0, []rung{
+			{ActionReboot, 1, 7 * day, ""},
+			{ActionCSPReport, 0, 0, csp.BehaviorPerformance},
+		}},
 	}
 	if len(p.Rules) != len(cases) {
 		t.Fatalf("seed has %d rules, want %d", len(p.Rules), len(cases))
@@ -235,7 +239,7 @@ func TestLoadFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := LoadFile(path)
-	if err != nil || len(p.Rules) != 6 {
+	if err != nil || len(p.Rules) != 7 {
 		t.Fatalf("LoadFile = %v, %v", p, err)
 	}
 	if _, err := LoadFile(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {

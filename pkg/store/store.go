@@ -195,6 +195,11 @@ type ControllerWriter interface {
 	// StateTransitions row and any RepairActions row. It returns the updated
 	// machine, or ErrVersionConflict if the version has moved.
 	Transition(ctx context.Context, req TransitionRequest) (Machine, error)
+	// DetachNode clears Machines.node_name when a machine's Node object was
+	// deleted without a fault (scale-down, Spot preemption). The state and
+	// state_version do not change. RegisterMachine attaches the node again
+	// if the same hardware comes back.
+	DetachNode(ctx context.Context, machineID string) error
 	// UpdateRepairAction writes an action's progress: status, finish time,
 	// soak, evidence URI and error.
 	UpdateRepairAction(ctx context.Context, a RepairAction) error
