@@ -103,13 +103,14 @@ Green is schedulable, amber is draining, red is evicted. Local repair loops betw
 | QUARANTINED | Hard fault. Waiting for the policy to pick an action. | Taint `quarantined:NoExecute`; pods evicted | REPAIRING if retry budget remains; CSP\_REPAIR if exhausted or the rule says go straight to the CSP |
 | REPAIRING | A local action is in flight (GPU reset, reboot, recreate). | Cordoned; `quarantined:NoExecute` kept | UNTESTED on success; QUARANTINED on failure or timeout |
 | CSP\_REPAIR | Reported to the CSP; waiting for host repair or replacement. | Cordoned; node may be deleted | UNTESTED when the same hardware returns; RETIRED if the node returns as different hardware |
-| RETIRED | Terminal. The node this machine was on came back as different hardware. | Node deleted | None |
+| RETIRED | Terminal. The node this machine was on came back as different hardware. | None. The Node object now belongs to the replacement and is left alone. | None |
 
 **Rules that keep it safe**
 
 - **Fleet-wide brake.** The controller refuses to move more than N% of a pool (default 5%) into QUARANTINED or REPAIRING within a window. A driver bug or bad rollout looks like a mass hardware failure, and the brake halts automation and flags it on the dashboard instead of draining the fleet.
 - **Retry budget per fault signature.** The budget is counted per (machine, signature) over a window, e.g. two reboots for the same Xid within 7 days, then CSP\_REPAIR. This is the "rebooted twice and the same error shows up, repair it" rule from the brief, expressed as data.
 - **Identity change is a new machine.** node-monitor checks host and GPU serials at startup. If they differ from the Machine the node last mapped to (common after a GCE host repair, where the VM keeps its name), the old Machine is closed out as RETIRED, whatever state it was in, and a new Machine starts in UNTESTED. This is the only way to RETIRED: it is positive evidence the hardware is gone, and it is also the only replacement signal GCE gives, since `reportHostAsFaulty` returns an operation and never says "replaced". A machine that is merely absent is never retired. Serials live in Spanner (`Machines.host_serial`, `Devices.serial` and `Devices.uuid`). On cloud VMs the DMI host serial is virtual, so the identity check uses the set of GPU serials plus GCE's `physicalHost` attribute. Registering a machine is the one write node-monitor makes to `Machines`: for an identity it has not seen, it inserts the row in UNTESTED with its devices. It never changes the state of an existing row; closing out the old Machine is the controller's transition.
+- **Check the attachment before touching a node.** Old and new hardware can share a node name, so a node name alone never authorises a write. Before any taint, label, cordon, drain, reboot or node deletion, the controller checks that `NodeAttachments` still maps that node to the machine it is acting for, and that the live Node object's UID is the one recorded there. If either differs, the node has moved on and the write is skipped. Retiring a machine never deletes a node.
 - **Lost heartbeat.** A Node object that still exists but is NotReady past a grace period (default 10 minutes) raises a synthetic `host:node_unreachable` event and goes through the same policy as any other fault.
 - **A deleted node is not a fault.** A scale-down or Spot preemption drains and deletes the Node object. The controller raises no event for a node that is gone or marked for deletion (a deletion timestamp, or the cluster autoscaler's `ToBeDeletedByClusterAutoscaler` taint), runs no ladder and counts nothing against the fleet brake. The machine keeps its state with `node_name` cleared, so its history stays with the hardware. If the same hardware registers again, a machine that was HEALTHY or DEGRADED goes to UNTESTED and passes preflight again; one in any other state carries on where it was.
 
@@ -193,7 +194,7 @@ Remediation is an **escalation ladder per fault signature**, written as data. Th
 | `run_preflight` | Creates the preflight Job for the node | Job result recorded |
 | `csp_report` | Opens a CSP case with fault reason and evidence; polls it | Case ID recorded; case reaches a terminal state |
 | `notify` | Sets a needs-human flag shown on the dashboard | Delivered |
-| `retire` | Marks the Machine RETIRED and deletes the node | Node gone |
+| `retire` | Marks the Machine RETIRED. Never touches the Node object, which by then belongs to other hardware | Machine is RETIRED |
 
 ### NVIDIA H100 actions (in the `nvidia-h100-sxm-8` profile)
 
@@ -291,6 +292,7 @@ CREATE NULL_FILTERED INDEX MachinesBySerial ON Machines(host_serial);  -- lookup
 -- hardware; this is the only place a node or instance maps to one machine.
 CREATE TABLE NodeAttachments (
   node_name       STRING(253) NOT NULL,
+  node_uid        STRING(36) NOT NULL,   -- Kubernetes Node UID; changes when the Node object is recreated
   machine_id      STRING(36) NOT NULL,
   csp             STRING(16),
   csp_instance_id STRING(128),
