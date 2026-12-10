@@ -6,6 +6,7 @@ Test bed, delivery order and infrastructure turn-up for the design in [DESIGN.md
 
 The k3d test bed runs the real controller, Spanner emulator, dashboard and CSP mock unchanged. Only the node side is faked: a `fake-h100-8` accelerator profile gives each k3d agent 8 synthetic GPUs with stable serials, and its detectors read from a per-node fault injector instead of kmsg and DCGM.
 
+- **Fake hardware identity.** k3d nodes have no serials, so the fake profile writes an identity file (host serial and 8 GPU serials) to the node's own filesystem on first start, and node-monitor reads it through a `hostPath` mount. It survives a container restart and goes away with the container on recreate. The fault injector deletes it to simulate a host replacement. Serials are never derived from the node name, which can survive a recreate.
 - **Fault injection.** `nhctl inject <node> xid 79 --gpu 3` writes synthetic `NVRM: Xid` lines and counter changes that flow through the same parsing and dedupe code as production.
 - **Actions are real where they can be.** `reboot` restarts the k3d agent container (new boot ID, node goes NotReady then Ready). `recreate` deletes the agent and adds a fresh one with new serials. `gpu_reset` clears the fake GPU's injected state.
 - **Fake preflight** honours injected faults (e.g. a planted SDC flag fails the checksum test) so UNTESTED paths are exercised.
