@@ -211,6 +211,48 @@ func TestParseRejects(t *testing.T) {
 	}
 }
 
+// TestFleetBrakeRejectsInvalid covers settings that would disable the brake.
+// NaN matters most: it passes a naive "< 0 || > 100" range check and then
+// makes every threshold comparison false, so the brake would never trip.
+func TestFleetBrakeRejectsInvalid(t *testing.T) {
+	const rules = "rules:\n  - { name: a, match: { signature: \"xid:79\" }, state: QUARANTINED, ladder: [{ action: notify }] }\n"
+	cases := []struct {
+		brake string
+		ok    bool
+	}{
+		{"{ maxPercent: 5, window: 1h }", true},
+		{"{ maxPercent: 100 }", true},
+		{"{ maxPercent: 0.5 }", true},
+		{"{}", true},
+		{"{ maxPercent: .nan }", false},
+		{"{ maxPercent: .NaN }", false},
+		{"{ maxPercent: .inf }", false},
+		{"{ maxPercent: -.inf }", false},
+		{"{ maxPercent: -1 }", false},
+		{"{ maxPercent: 100.01 }", false},
+		{"{ maxPercent: five }", false},
+		{"{ window: -1h }", false},
+		{"{ window: soon }", false},
+		{"{ window: 3600 }", false},
+		{"{ maxPercentage: 5 }", false},
+	}
+	for _, c := range cases {
+		t.Run(c.brake, func(t *testing.T) {
+			p, err := Parse([]byte("profile: p\nfleetBrake: " + c.brake + "\n" + rules))
+			if (err == nil) != c.ok {
+				t.Fatalf("err = %v, want ok=%v", err, c.ok)
+			}
+			if err != nil {
+				return
+			}
+			pct, window := p.FleetBrake.Limits()
+			if !(pct > 0 && pct <= 100) || window <= 0 {
+				t.Errorf("Limits() = %v%%, %s: not a usable brake", pct, window)
+			}
+		})
+	}
+}
+
 func TestVersionAndForProfile(t *testing.T) {
 	a, _ := Seed()
 	b, _ := Seed()
