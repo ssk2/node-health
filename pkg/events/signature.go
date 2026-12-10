@@ -33,7 +33,9 @@ const (
 	SigHostKubeletUnhealthy Signature = "host:kubelet_unhealthy"
 	SigHostConfigDrift      Signature = "host:config_drift"
 	// SigHostNodeUnreachable is the synthetic event the controller raises for
-	// a node NotReady past the grace period.
+	// a Node object that exists but is NotReady past the grace period. A node
+	// that was deleted or is marked for deletion (scale-down, Spot preemption)
+	// is not a fault and raises nothing.
 	SigHostNodeUnreachable Signature = "host:node_unreachable"
 	SigPreflightSDC        Signature = "preflight:matmul_checksum_mismatch"
 	// SigUserReported is a user-initiated quarantine report.

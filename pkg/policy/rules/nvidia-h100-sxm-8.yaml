@@ -41,3 +41,10 @@ rules:
     ladder:
       - { action: recreate, max: 1, window: 168h }
       - { action: notify }
+  - name: node-unreachable   # Node object exists but NotReady past the grace period
+    soak: 168h
+    match: { signature: "host:node_unreachable" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }   # CSP hard reset, since the node cannot be reached
+      - { action: csp_report, reason: PERFORMANCE }

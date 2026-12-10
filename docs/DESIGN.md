@@ -110,7 +110,8 @@ Green is schedulable, amber is draining, red is evicted. Local repair loops betw
 - **Fleet-wide brake.** The controller refuses to move more than N% of a pool (default 5%) into QUARANTINED or REPAIRING within a window. A driver bug or bad rollout looks like a mass hardware failure, and the brake halts automation and flags it on the dashboard instead of draining the fleet.
 - **Retry budget per fault signature.** The budget is counted per (machine, signature) over a window, e.g. two reboots for the same Xid within 7 days, then CSP\_REPAIR. This is the "rebooted twice and the same error shows up, repair it" rule from the brief, expressed as data.
 - **Identity change is a new machine.** node-monitor checks host and GPU serials at startup. If they differ from the Machine the node last mapped to (common after a GCE host repair, where the VM keeps its name), the old Machine is closed out as RETIRED, whatever state it was in, and a new Machine starts in UNTESTED. This is the only way to RETIRED: it is positive evidence the hardware is gone, and it is also the only replacement signal GCE gives, since `reportHostAsFaulty` returns an operation and never says "replaced". A machine that is merely absent is never retired. Serials live in Spanner (`Machines.host_serial`, `Devices.serial` and `Devices.uuid`). On cloud VMs the DMI host serial is virtual, so the identity check uses the set of GPU serials plus GCE's `physicalHost` attribute. Registering a machine is the one write node-monitor makes to `Machines`: for an identity it has not seen, it inserts the row in UNTESTED with its devices. It never changes the state of an existing row; closing out the old Machine is the controller's transition.
-- **Lost heartbeat.** A node NotReady past a grace period (default 10 minutes) raises a synthetic `NodeUnreachable` event and goes through the same policy as any other fault.
+- **Lost heartbeat.** A Node object that still exists but is NotReady past a grace period (default 10 minutes) raises a synthetic `host:node_unreachable` event and goes through the same policy as any other fault.
+- **A deleted node is not a fault.** A scale-down or Spot preemption drains and deletes the Node object. The controller raises no event for a node that is gone or marked for deletion (a deletion timestamp, or the cluster autoscaler's `ToBeDeletedByClusterAutoscaler` taint), runs no ladder and counts nothing against the fleet brake. The machine keeps its state with `node_name` cleared, so its history stays with the hardware. If the same hardware registers again, a machine that was HEALTHY or DEGRADED goes to UNTESTED and passes preflight again; one in any other state carries on where it was.
 
 ## Detection: candidate checks
 
@@ -248,6 +249,13 @@ rules:
     ladder:
       - { action: recreate, max: 1, window: 168h }
       - { action: notify }
+  - name: node-unreachable   # Node object exists but NotReady past the grace period
+    soak: 168h
+    match: { signature: "host:node_unreachable" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }   # CSP hard reset, since the node cannot be reached
+      - { action: csp_report, reason: PERFORMANCE }
 ```
 
 When several events land in one burst, the highest-severity rule wins, and an Xid 154 recovery action overrides the Xid rules. `collect_evidence` runs implicitly before `reboot`, `recreate` and `csp_report`, so a CSP case always carries logs from the failure, not from a clean reboot. Rules live in a ConfigMap, are validated at load, and their version is stored on every action row so any decision can be replayed.
