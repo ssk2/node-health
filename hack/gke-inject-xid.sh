@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
-# Inject a FAKE NVIDIA Xid into the kernel log of the GKE GPU node, to
-# exercise the fault loop on real hardware.
+# Inject a FAKE NVIDIA Xid on the GKE GPU node, to exercise the fault loop on
+# real hardware.
 #
 #   hack/gke-inject-xid.sh <xid> [gpu-pci]
 #   hack/gke-inject-xid.sh 79               # first GPU the driver is bound to
 #   hack/gke-inject-xid.sh 63 0000:04:00
 #
 # Nothing is wrong with the GPU and nothing is done to it. The script runs a
-# short privileged pod on the node that writes two lines to /dev/kmsg: a
-# notice that a fake fault follows, and one line in the driver's own format,
+# short pod on the node that appends one line, in the driver's own format,
 #
 #   NVRM: Xid (PCI:0000:04:00): 79, pid='<unknown>', name=<unknown>, GPU has fallen off the bus.
 #
-# node-monitor's kmsg detector reads it as it would the driver's. The kernel
-# files a line written by a process under facility "user", not "kern", so
-# the event is recorded with the attribute kmsg_origin=userspace.
+# to node-monitor's injection file (NODE_HEALTH_NVIDIA_XID_INJECT_FILE, set in
+# deploy/helm/node-health/values-gke.yaml). The NVIDIA profile's xid-inject
+# detector parses it as it would a kernel log record and marks the event
+# kmsg_origin=injected.
 #
-# What follows is NOT fake. With deploy/helm/node-health/values-gke.yaml the
-# controller acts on the event for real: Xid 79 quarantines the node, drains
-# it and REBOOTS THE VM. The line also stays in the kernel log until the next
-# boot, and the xid_clean preflight check fails while a HARD or SOFT Xid is
-# there.
+# It does NOT write to the kernel log. That was tried: an Xid 79 line written
+# to /dev/kmsg got the Spot VM preempted by Compute Engine within about four
+# seconds, twice out of two tries. Do not do it by hand either.
+#
+# What follows the injection is NOT fake. With the GKE values the controller
+# acts on the event for real: Xid 79 quarantines the node, drains it and
+# REBOOTS THE VM; Xid 63 ends in a real GPU reset.
 #
 # The kubeconfig's current context is not used or changed: the target is
 # CONTEXT, by default the context gcloud names for PROJECT/ZONE/CLUSTER.
@@ -35,9 +37,10 @@ CONTEXT="${CONTEXT:-gke_${PROJECT}_${ZONE}_${CLUSTER}}"
 NAMESPACE="${NAMESPACE:-node-health}"
 IMAGE="${IMAGE:-busybox:1.36}"
 DOMAIN="node-health.io"
+INJECT_ENV="NODE_HEALTH_NVIDIA_XID_INJECT_FILE"
 
 usage() {
-  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 [[ "$XID" =~ ^[0-9]{1,3}$ ]] || usage
@@ -53,6 +56,7 @@ esac
 command -v gke-gcloud-auth-plugin >/dev/null ||
   PATH="$PATH:$(gcloud info --format='value(installation.sdk_root)' 2>/dev/null)/bin"
 k() { kubectl --context "$CONTEXT" "$@"; }
+json() { python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))'; }
 
 # The text the driver prints after the Xid number, for the ones the policy
 # has rules for. Anything else gets the two fields every Xid line carries.
@@ -72,7 +76,16 @@ if [[ -z "$NODE" ]]; then
 fi
 state="$(k get node "$NODE" -o jsonpath="{.metadata.labels.${DOMAIN//./\\.}/state}")"
 
-cat <<EOF
+# Where node-monitor reads injected lines from. No setting, no injection.
+FILE="$(k -n "$NAMESPACE" get daemonset node-monitor \
+  -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name==\"$INJECT_ENV\")].value}")"
+if [[ -z "$FILE" ]]; then
+  echo "node-monitor in $CONTEXT has no $INJECT_ENV: fault injection is not enabled there" >&2
+  exit 1
+fi
+DIR="$(dirname "$FILE")"
+
+cat <<BANNER
 ==============================================================================
   INJECTING A FAKE FAULT. The GPU is fine; this writes a made-up Xid line.
 
@@ -80,16 +93,16 @@ cat <<EOF
   node      $NODE   (state now: ${state:-none})
   Xid       $XID
   GPU       ${PCI:-the first GPU bound to the nvidia driver}
+  file      $FILE (on the node; not the kernel log)
 
   The controller will act on it FOR REAL (for Xid 79: quarantine, drain and
   reboot of this VM). CSP cases go to the in-cluster mock only.
 ==============================================================================
-EOF
+BANNER
 
 POD="inject-xid-$(date +%s)"
-# The pod's script: find the GPU if none was named, then write the notice and
-# the Xid line. "<4>" is the level (warning), as the driver logs an Xid.
-read -r -d '' SCRIPT <<'EOS' || true
+# The pod's script: find the GPU if none was named, then append the line.
+read -r -d '' SCRIPT <<'POD_SCRIPT' || true
 set -eu
 pci="$PCI"
 if [ -z "$pci" ]; then
@@ -103,12 +116,11 @@ if [ -z "$pci" ]; then
   echo "no PCI device is bound to the nvidia driver on this node; name one as the second argument" >&2
   exit 1
 fi
-echo "<4>node-health: FAKE fault injection: the next NVRM Xid $XID line was written by hack/gke-inject-xid.sh, not by the driver" > /dev/kmsg
-echo "<4>NVRM: Xid (PCI:$pci): $XID, $TEXT" > /dev/kmsg
-echo "wrote to /dev/kmsg: NVRM: Xid (PCI:$pci): $XID, $TEXT"
-EOS
+echo "NVRM: Xid (PCI:$pci): $XID, $TEXT" >> "$FILE"
+echo "appended to $FILE: NVRM: Xid (PCI:$pci): $XID, $TEXT"
+POD_SCRIPT
 
-overrides="$(cat <<EOF
+overrides="$(cat <<OVERRIDES
 {
   "apiVersion": "v1",
   "spec": {
@@ -119,19 +131,19 @@ overrides="$(cat <<EOF
     "containers": [{
       "name": "inject",
       "image": "$IMAGE",
-      "command": ["sh", "-c", $(printf '%s' "$SCRIPT" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')],
+      "command": ["sh", "-c", $(printf '%s' "$SCRIPT" | json)],
       "env": [
         {"name": "XID", "value": "$XID"},
         {"name": "PCI", "value": "$PCI"},
-        {"name": "TEXT", "value": $(printf '%s' "$TEXT" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')}
+        {"name": "FILE", "value": "$FILE"},
+        {"name": "TEXT", "value": $(printf '%s' "$TEXT" | json)}
       ],
-      "securityContext": {"privileged": true},
-      "volumeMounts": [{"name": "kmsg", "mountPath": "/dev/kmsg"}]
+      "volumeMounts": [{"name": "state", "mountPath": "$DIR"}]
     }],
-    "volumes": [{"name": "kmsg", "hostPath": {"path": "/dev/kmsg"}}]
+    "volumes": [{"name": "state", "hostPath": {"path": "$DIR", "type": "Directory"}}]
   }
 }
-EOF
+OVERRIDES
 )"
 
 cleanup() { k -n "$NAMESPACE" delete pod "$POD" --ignore-not-found --wait=false >/dev/null 2>&1 || true; }

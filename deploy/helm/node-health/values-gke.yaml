@@ -75,6 +75,14 @@ nodeMonitor:
     # pod's environment, which is how they get it.
     - name: NODE_HEALTH_NVIDIA_ALLOW_REPAIR
       value: "true"
+    # Fault injection for the demo: hack/gke-inject-xid.sh appends fake Xid
+    # lines to this file on the node and node-monitor reads them as Xids,
+    # marked kmsg_origin=injected. It is a file and not /dev/kmsg because an
+    # Xid 79 line in the kernel log of this Spot VM got it preempted by
+    # Compute Engine within seconds (twice out of two tries). Remove the
+    # variable to switch injection off.
+    - name: NODE_HEALTH_NVIDIA_XID_INJECT_FILE
+      value: /var/lib/node-health/nvidia/injected-xids
 
 dash:
   replicas: 1

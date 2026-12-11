@@ -80,11 +80,14 @@ func ParseRecord(rec string) (Record, bool) {
 	return Record{Priority: prio, Seq: seq, Since: time.Duration(usec) * time.Microsecond, Message: strings.TrimRight(msg, "\r ")}, true
 }
 
-// AttrKmsgOrigin is set, to KmsgOriginUserspace, on an event made from a
-// kernel log record that the kernel did not log itself.
+// AttrKmsgOrigin is set on an Xid event that did not come from a record the
+// kernel logged itself: KmsgOriginUserspace for a line a process wrote to
+// /dev/kmsg, KmsgOriginInjected for a line from the injection file
+// (XidInjectDetector). The driver's own Xids carry no such attribute.
 const (
 	AttrKmsgOrigin      = "kmsg_origin"
 	KmsgOriginUserspace = "userspace"
+	KmsgOriginInjected  = "injected"
 )
 
 // KmsgDetector tails the kernel log and turns each NVRM: Xid line into an
@@ -141,7 +144,23 @@ func (s *System) xidEvent(rec string) (events.Event, bool) {
 	if !ok {
 		return events.Event{}, false
 	}
-	l, ok := xid.Parse(r.Message)
+	ev, ok := s.xidLineEvent(r.Message)
+	if !ok {
+		return events.Event{}, false
+	}
+	ev.Attributes["kmsg_seq"] = r.Seq
+	// An Xid line a process wrote to /dev/kmsg is acted on like the
+	// driver's own, and the event says where it came from.
+	if !r.FromKernel() {
+		ev.Attributes[AttrKmsgOrigin] = KmsgOriginUserspace
+	}
+	return ev, true
+}
+
+// xidLineEvent turns the text of a log line into an event, or returns false
+// if it is not an "NVRM: Xid" line.
+func (s *System) xidLineEvent(line string) (events.Event, bool) {
+	l, ok := xid.Parse(line)
 	if !ok {
 		return events.Event{}, false
 	}
@@ -154,19 +173,13 @@ func (s *System) xidEvent(rec string) (events.Event, bool) {
 		Xid:        &n,
 		BurstCount: 1,
 		Message:    l.Message,
-		Attributes: map[string]any{"pci_bus_id": l.PCIBusID, "meaning": info.Meaning, "kmsg_seq": r.Seq},
+		Attributes: map[string]any{"pci_bus_id": l.PCIBusID, "meaning": info.Meaning},
 	}
 	if ev.Message == "" {
 		ev.Message = info.Meaning
 	}
 	if dev, ok := s.Registered().DeviceFor("", l.PCIBusID); ok {
 		ev.DeviceID = dev
-	}
-	// An Xid line a process wrote to /dev/kmsg (hack/gke-inject-xid.sh does,
-	// to exercise the loop on real hardware) is acted on like the driver's
-	// own, and the event says where it came from.
-	if !r.FromKernel() {
-		ev.Attributes[AttrKmsgOrigin] = KmsgOriginUserspace
 	}
 	if l.HasPID {
 		ev.Attributes["pid"] = l.PID

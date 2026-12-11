@@ -29,6 +29,11 @@ const (
 	EnvSys = "NODE_HEALTH_NVIDIA_SYS"
 	// EnvKmsg is the kernel log device. Default /dev/kmsg.
 	EnvKmsg = "NODE_HEALTH_NVIDIA_KMSG"
+	// EnvXidInjectFile names a file whose appended lines the profile reads
+	// as if the driver had logged them: fake Xids, for exercising the fault
+	// loop on real hardware (hack/gke-inject-xid.sh). Unset, which is the
+	// default, there is no such detector. See XidInjectDetector.
+	EnvXidInjectFile = "NODE_HEALTH_NVIDIA_XID_INJECT_FILE"
 	// EnvStateDir is a directory on the node (hostPath) shared by
 	// node-monitor, the preflight Job and action Jobs. It holds the
 	// registered inventory and the time of the last GPU reset.
@@ -135,6 +140,8 @@ type System struct {
 	ComputeMode     string
 	// ECCUncorrectedMax is the row_remap_ecc threshold.
 	ECCUncorrectedMax int64
+	// XidInjectFile is the fault injection file, or empty for none.
+	XidInjectFile string
 	// AllowRepair lets state-changing commands run when the target is not a
 	// dry run. False by default: repairs are never executed for real unless
 	// the deployment says so in as many words.
@@ -173,6 +180,7 @@ func FromEnv(getenv func(string) string) *System {
 		SMI:             getenv(EnvSMI),
 		HostRoot:        getenv(EnvHostRoot),
 		StateDir:        getenv(EnvStateDir),
+		XidInjectFile:   getenv(EnvXidInjectFile),
 		NodeName:        getenv(config.EnvNodeName),
 		DriverVersion:   getenv(EnvDriverVersion),
 		PersistenceMode: getenv(EnvPersistenceMode),

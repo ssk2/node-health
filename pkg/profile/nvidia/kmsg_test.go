@@ -155,11 +155,9 @@ func TestKmsgDetectorCannotStart(t *testing.T) {
 	}
 }
 
-// An Xid line written to /dev/kmsg from userspace is what
-// hack/gke-inject-xid.sh produces on a real node. The record below is one
-// read back from the GKE H100 node after the script ran: the kernel filed it
-// under facility user (priority 12 = 1*8 + 4), which the driver's own lines
-// never have. The detector acts on it and marks the event.
+// An Xid line a process writes to /dev/kmsg is filed by the kernel under
+// facility user (priority 12 = 1*8 + 4 for a "<4>" line), which the driver's
+// own lines never have. The detector acts on it and marks the event.
 func TestKmsgDetectorMarksUserspaceRecords(t *testing.T) {
 	e := newTestEnv(t)
 	e.register(t)
