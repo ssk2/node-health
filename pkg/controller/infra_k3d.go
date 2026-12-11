@@ -14,8 +14,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/ssk2/node-health/pkg/config"
+	"github.com/ssk2/node-health/pkg/fsm"
 	"github.com/ssk2/node-health/pkg/nodeaction"
 	"github.com/ssk2/node-health/pkg/nodeaction/reboot"
+	"github.com/ssk2/node-health/pkg/store"
 )
 
 // InfraK3d is the value of EnvInfra that selects K3dInfra.
@@ -30,18 +32,23 @@ const InfraK3d = "k3d"
 // that is not a k3d node, and the controller only uses K3dInfra when it is
 // selected and dry-run is off.
 //
-// Recreate is still recorded and not performed.
+// Recreate does the same after deleting the Node object, so the restarted
+// kubelet registers a fresh Node: new UID, the pool's untested taint and
+// labels again. The hardware is the same, so node-monitor registers the
+// same machine on the new Node. That is what deleting a VM and letting the
+// instance group recreate it looks like to Kubernetes.
 type K3dInfra struct {
 	*DryRunInfra
-	kube kubernetes.Interface
-	cfg  Config
+	kube  kubernetes.Interface
+	store store.Reader
+	cfg   Config
 }
 
 var _ Infra = (*K3dInfra)(nil)
 
 // NewK3dInfra returns the k3d Infra.
-func NewK3dInfra(kube kubernetes.Interface, cfg Config, log *slog.Logger) *K3dInfra {
-	return &K3dInfra{DryRunInfra: NewDryRunInfra(log), kube: kube, cfg: cfg.withDefaults()}
+func NewK3dInfra(kube kubernetes.Interface, r store.Reader, cfg Config, log *slog.Logger) *K3dInfra {
+	return &K3dInfra{DryRunInfra: NewDryRunInfra(log), kube: kube, store: r, cfg: cfg.withDefaults()}
 }
 
 // rebootJobName is the Job for one reboot action.
@@ -54,7 +61,7 @@ func (k *K3dInfra) Reboot(ctx context.Context, t InfraTarget) (bool, error) {
 	jobs := k.kube.BatchV1().Jobs(k.cfg.Namespace)
 	job, err := jobs.Get(ctx, rebootJobName(t.ActionID), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		_, err = jobs.Create(ctx, k.rebootJob(t), metav1.CreateOptions{})
+		_, err = jobs.Create(ctx, k.rebootJob(rebootJobName(t.ActionID), t), metav1.CreateOptions{})
 		if err != nil && !apierrors.IsAlreadyExists(err) {
 			return false, err
 		}
@@ -75,7 +82,116 @@ func (k *K3dInfra) Reboot(ctx context.Context, t InfraTarget) (bool, error) {
 	return false, nil
 }
 
-func (k *K3dInfra) rebootJob(t InfraTarget) *batchv1.Job {
+// recreateJobName is the Job for one recreate action.
+func recreateJobName(actionID string) string { return "recreate-" + actionID }
+
+// annotationOldNodeUID on a recreate Job is the UID of the Node to replace.
+const annotationOldNodeUID = fsm.Domain + "/old-node-uid"
+
+// Recreate runs in three steps, each safe to repeat:
+//
+//  1. Start the reboot Job, told to wait until the Node object is gone.
+//  2. Once its pod is running, delete the Node object. The pod sees that
+//     and restarts the node, and the kubelet registers a new Node.
+//  3. Done when the Job has confirmed the restart, a Node with a new UID is
+//     Ready, and node-monitor has attached the machine to it.
+func (k *K3dInfra) Recreate(ctx context.Context, t InfraTarget) (bool, error) {
+	if k.cfg.NodeMonitorImage == "" {
+		return false, fmt.Errorf("controller: %s is not set, cannot recreate a node", EnvNodeMonitorImage)
+	}
+	jobs := k.kube.BatchV1().Jobs(k.cfg.Namespace)
+	name := recreateJobName(t.ActionID)
+	job, err := jobs.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		if t.NodeUID == "" {
+			return false, errors.New("recreate: the node is already gone and no recreate was started for it")
+		}
+		j := k.rebootJob(name, t)
+		j.Annotations[annotationOldNodeUID] = t.NodeUID
+		c := &j.Spec.Template.Spec.Containers[0]
+		c.Env = append(c.Env, corev1.EnvVar{Name: reboot.EnvWaitNodeUID, Value: t.NodeUID})
+		// The pod reads its own Node to see it go; node-monitor's service
+		// account may do exactly that and nothing more.
+		j.Spec.Template.Spec.ServiceAccountName = k.cfg.NodeMonitorDaemonSet
+		_, err = jobs.Create(ctx, j, metav1.CreateOptions{})
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			return false, err
+		}
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	phase, msg := jobPhase(job)
+	if phase == PhaseFailed {
+		if msg == "" {
+			msg = "recreate Job failed"
+		}
+		return false, errors.New(msg)
+	}
+	oldUID := job.Annotations[annotationOldNodeUID]
+
+	node, err := k.kube.CoreV1().Nodes().Get(ctx, t.NodeName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil // deleted; waiting for the kubelet to register again
+	}
+	if err != nil {
+		return false, err
+	}
+	if string(node.UID) == oldUID {
+		if phase == PhaseSucceeded {
+			return false, errors.New("recreate: the node restarted but its Node object was never replaced")
+		}
+		running, err := k.jobPodRunning(ctx, name)
+		if err != nil || !running {
+			return false, err
+		}
+		// Only this exact Node object: never one that replaced it meanwhile.
+		err = k.kube.CoreV1().Nodes().Delete(ctx, node.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &node.UID}})
+		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+			return false, err
+		}
+		return false, nil
+	}
+	// A new Node object. Finished once the restart is confirmed, the node is
+	// Ready and the machine is attached to it.
+	if phase != PhaseSucceeded || !nodeReady(node) {
+		return false, nil
+	}
+	att, err := k.store.GetAttachment(ctx, node.Name)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return att.MachineID == t.MachineID && att.NodeUID == string(node.UID), nil
+}
+
+func nodeReady(n *corev1.Node) bool {
+	for _, c := range n.Status.Conditions {
+		if c.Type == corev1.NodeReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
+
+// jobPodRunning reports whether the Job has a pod whose container started.
+func (k *K3dInfra) jobPodRunning(ctx context.Context, jobName string) (bool, error) {
+	pods, err := k.kube.CoreV1().Pods(k.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + jobName})
+	if err != nil {
+		return false, err
+	}
+	for _, p := range pods.Items {
+		if p.Status.Phase == corev1.PodRunning {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (k *K3dInfra) rebootJob(name string, t InfraTarget) *batchv1.Job {
 	privileged := true
 	dir, hostRun := corev1.HostPathDirectoryOrCreate, corev1.HostPathDirectory
 	pod := corev1.PodSpec{
@@ -109,7 +225,7 @@ func (k *K3dInfra) rebootJob(t InfraTarget) *batchv1.Job {
 		nodeaction.LabelActionID:  t.ActionID,
 		nodeaction.LabelMachineID: t.MachineID,
 	}
-	job := oneShotJob(rebootJobName(t.ActionID), k.cfg.Namespace, labels, time.Now(), pod)
+	job := oneShotJob(name, k.cfg.Namespace, labels, time.Now(), pod)
 	// Unlike the other Jobs this one must run twice: the first run is killed
 	// by the reboot it asks for, and the second confirms it. Kubernetes
 	// restarts the container in place once the node is back.

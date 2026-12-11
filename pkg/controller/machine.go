@@ -350,6 +350,20 @@ func (c *Controller) execute(ctx context.Context, m store.Machine, a *store.Repa
 	case a.Action == policy.ActionReboot:
 		return viaInfra(c.Infra.Reboot)
 	case a.Action == policy.ActionRecreate:
+		if t.NodeName == "" {
+			// The Node is gone because this recreate deleted it: there is
+			// nothing to drain and no attachment to check until the new
+			// Node registers. Keep driving the action by the node's name.
+			infra.NodeName = m.NodeName
+			done, err := c.Infra.Recreate(ctx, infra)
+			switch {
+			case err != nil:
+				return Outcome{Phase: PhaseFailed, Message: err.Error()}, nil
+			case !done:
+				return Outcome{Phase: PhaseRunning}, nil
+			}
+			return Outcome{Phase: PhaseSucceeded}, nil
+		}
 		return viaInfra(c.Infra.Recreate)
 	case a.Action == policy.ActionDrain:
 		empty, err := drain()

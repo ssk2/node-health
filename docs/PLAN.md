@@ -25,7 +25,7 @@ Run it with `make demo` (about 5 minutes): create a 1-server, 4-agent cluster; i
 1. [x] Agree the design doc (schema, actions, open questions).
 2. [x] Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
 3. [x] Parallel worktrees: node-monitor and fake profile; controller (FSM, policy, actions); Spanner store and migrations; dashboard; CSP mock and preflight.
-4. [x] k3d test bed and demo script (`make demo`, `hack/demo.sh`). In k3d a reboot restarts the node's container for real; recreate is still recorded, not performed.
+4. [x] k3d test bed and demo script (`make demo`, `hack/demo.sh`). In k3d a reboot restarts the node's container for real, and a recreate also replaces its Node object.
 5. GKE integration: one GPU node, real Spanner, real NVIDIA profile, dashboard behind IAP.
 6. Stretch: component preflight suite; recidivism and CSP case tabs; user quarantine and the analysis agent (user quarantine is cheap and could move earlier).
 
