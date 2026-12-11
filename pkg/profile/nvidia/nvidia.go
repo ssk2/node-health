@@ -8,7 +8,8 @@
 // kernel log source, a metadata source, a clock), so the logic is tested
 // with fakes and the fixtures under testdata/.
 //
-// What is real: the inventory and the kmsg detector. What is still a stub
+// What is real: the inventory and the kmsg and smi-poll detectors. What is
+// still a stub
 // is named in Detectors, Preflight and Actions below and returns
 // profile.ErrNotImplemented.
 //
@@ -99,7 +100,7 @@ func (p Profile) Detectors() []profile.Detector {
 	s := p.sys()
 	return []profile.Detector{
 		&KmsgDetector{sys: s},
-		profile.StubDetector(DetectorSMIPoll),
+		&SMIPoll{sys: s},
 		profile.StubDetector(DetectorDCGM),
 		profile.StubDetector(DetectorJournald),
 		profile.StubDetector(DetectorSysfs),
