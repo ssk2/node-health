@@ -59,17 +59,17 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 ### GCP (integration)
 
 - [x] GCP project and billing; enable Compute, GKE, Spanner, Cloud Storage, Artifact Registry and IAP APIs
-- [ ] GPU quota for `a3-highgpu-1g` (Spot or flex-start) in one region; L4 quota as fallback
+- [x] GPU quota for `a3-highgpu-1g` (Spot) in us-central1
 - [x] GKE Standard cluster with a CPU node pool for the controller, dashboard and CSP mock
-- [ ] GPU node pool: managed driver install, `untested` taint, profile label
-- [ ] Disable GKE node auto-repair on the GPU pool (`--no-enable-autorepair`); leave it on for the CPU pool
+- [x] GPU node pool: managed driver install, `untested` taint, profile label (`hack/gke-up.sh gpu`; one Spot node)
+- [x] Disable GKE node auto-repair on the GPU pool (`--no-enable-autorepair`); leave it on for the CPU pool
 - [ ] DCGM host engine DaemonSet on GPU nodes
-- [ ] Spanner regional instance (100 PU), database, schema applied (instance and empty database exist; schema not applied yet)
+- [x] Spanner regional instance (100 PU), database, schema applied (with `hack/gke-migrate`: the workload service accounts cannot run DDL, so the chart's migrate Job is off on GKE)
 - [x] GCS bucket for evidence bundles
 - [x] Workload Identity service accounts: node-monitor (Spanner write), controller (Spanner read-write, GCS write), dashboard (Spanner read)
-- [ ] Artifact Registry repo; build and push images (repo exists; no images pushed yet)
-- [ ] Helm install with the real NVIDIA profile and controller in dry-run mode
+- [x] Artifact Registry repo; build and push images (linux/amd64)
+- [x] Helm install with the real NVIDIA profile and controller in dry-run mode (`deploy/helm/node-health/values-gke.yaml`; the H100 node went UNTESTED to HEALTHY on the four implemented checks)
 - [ ] IAP in front of the dashboard
 - [ ] Optional: Managed Service for Prometheus
-- [ ] Teardown script, so the GPU node is not left running
+- [ ] Teardown script, so the GPU node is not left running (`hack/gke-down.sh` exists and has not been run yet)
 
