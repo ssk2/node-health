@@ -71,6 +71,19 @@ func TestSeedRules(t *testing.T) {
 			{ActionReboot, 1, 7 * day, ""},
 			{ActionCSPReport, 0, 0, csp.BehaviorPerformance},
 		}},
+
+		{"component-cpu-digest", "preflight:cpu_digest_mismatch", fsm.Quarantined, day, 0, []rung{{ActionCSPReport, 0, 0, csp.BehaviorSilentDataCorruption}}},
+		{"component-cpu-known-answer", "preflight:cpu_known_answer_mismatch", fsm.Quarantined, day, 0, []rung{{ActionCSPReport, 0, 0, csp.BehaviorSilentDataCorruption}}},
+		{"component-cpu-disagreement", "preflight:cpu_digest_disagreement", fsm.Quarantined, day, 0, []rung{{ActionCSPReport, 0, 0, csp.BehaviorSilentDataCorruption}}},
+		{"component-memory-miscompare", "preflight:memory_miscompare", fsm.Quarantined, day, 0, []rung{{ActionCSPReport, 0, 0, csp.BehaviorSilentDataCorruption}}},
+		{"component-storage-miscompare", "preflight:storage_miscompare", fsm.Quarantined, day, 0, []rung{{ActionCSPReport, 0, 0, csp.BehaviorSilentDataCorruption}}},
+		{"component-storage-io-error", "preflight:storage_io_error", fsm.Quarantined, day, 0, []rung{{ActionCSPReport, 0, 0, csp.BehaviorPerformance}}},
+		{"component-cpu-slow", "preflight:cpu_core_slow", fsm.Quarantined, day, 0, []rung{
+			{ActionReboot, 1, 7 * day, ""}, {ActionCSPReport, 0, 0, csp.BehaviorPerformance}}},
+		{"component-memory-slow", "preflight:memory_bandwidth_low", fsm.Quarantined, day, 0, []rung{
+			{ActionReboot, 1, 7 * day, ""}, {ActionCSPReport, 0, 0, csp.BehaviorPerformance}}},
+		{"component-storage-slow", "preflight:storage_throughput_low", fsm.Quarantined, day, 0, []rung{
+			{ActionReboot, 1, 7 * day, ""}, {ActionCSPReport, 0, 0, csp.BehaviorPerformance}}},
 	}
 	if len(p.Rules) != len(cases) {
 		t.Fatalf("seed has %d rules, want %d", len(p.Rules), len(cases))
@@ -281,7 +294,7 @@ func TestLoadFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := LoadFile(path)
-	if err != nil || len(p.Rules) != 7 {
+	if err != nil || len(p.Rules) != 16 {
 		t.Fatalf("LoadFile = %v, %v", p, err)
 	}
 	if _, err := LoadFile(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {

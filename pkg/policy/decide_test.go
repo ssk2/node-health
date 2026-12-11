@@ -68,6 +68,35 @@ func TestNextRungSeedLadders(t *testing.T) {
 		{"unreachable first time: reboot", "host:node_unreachable", nil, 0, ActionReboot},
 		{"unreachable after a reboot: csp", "host:node_unreachable", []Attempt{att(ActionReboot, 3*day)}, 1, ActionCSPReport},
 	}
+	// The component preflight rules: wrong answers go straight to the
+	// provider, a slow component gets one reboot first.
+	for _, sig := range []events.Signature{"preflight:cpu_digest_mismatch", "preflight:cpu_known_answer_mismatch",
+		"preflight:cpu_digest_disagreement", "preflight:memory_miscompare", "preflight:storage_miscompare", "preflight:storage_io_error"} {
+		tests = append(tests, struct {
+			name     string
+			sig      events.Signature
+			attempts []Attempt
+			wantRung int
+			want     Action
+		}{string(sig) + " goes straight to the csp", sig, nil, 0, ActionCSPReport})
+	}
+	for _, sig := range []events.Signature{"preflight:cpu_core_slow", "preflight:memory_bandwidth_low", "preflight:storage_throughput_low"} {
+		tests = append(tests,
+			struct {
+				name     string
+				sig      events.Signature
+				attempts []Attempt
+				wantRung int
+				want     Action
+			}{string(sig) + " first time: reboot", sig, nil, 0, ActionReboot},
+			struct {
+				name     string
+				sig      events.Signature
+				attempts []Attempt
+				wantRung int
+				want     Action
+			}{string(sig) + " after a reboot: csp", sig, []Attempt{att(ActionReboot, day)}, 1, ActionCSPReport})
+	}
 	covered := map[string]map[int]bool{}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
