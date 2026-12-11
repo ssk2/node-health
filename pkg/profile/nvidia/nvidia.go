@@ -13,8 +13,10 @@
 // gpu_reset action. What is still a stub is named in Detectors, Preflight
 // and Actions below and returns profile.ErrNotImplemented.
 //
-// Nothing here has run against a real GPU yet. testdata/README.md lists the
-// formats that were written from documentation and must be re-captured.
+// The implemented parts have run on one real node: a GKE a3-highgpu-1g (one
+// H100, GKE-managed driver 580.178.04). testdata/README.md says which
+// fixtures are captures from it and which are still written from
+// documentation (anything that needs 8 GPUs or a fault).
 package nvidia
 
 import (
@@ -92,8 +94,13 @@ func (p Profile) sys() *System {
 
 func (Profile) Name() string { return Name }
 
-func (Profile) Manifest() profile.Manifest {
-	return profile.Manifest{GPUCount: GPUCount, GPUModel: GPUModel, NICCount: 8}
+// Manifest is the golden inventory of this deployment: the machine type's,
+// with the GPU count and model the environment overrides (EnvGPUCount,
+// EnvGPUModel). It is what the preflight inventory check compares against,
+// so node-monitor's startup check and preflight agree on a 1-GPU node.
+func (p Profile) Manifest() profile.Manifest {
+	s := p.sys()
+	return profile.Manifest{GPUCount: s.expectedGPUs(), GPUModel: s.expectedModel(), NICCount: 8}
 }
 
 func (p Profile) Detectors() []profile.Detector {
