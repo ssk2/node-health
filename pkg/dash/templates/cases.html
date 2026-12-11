@@ -1,0 +1,25 @@
+{{define "content"}}
+{{if .Err}}{{template "error" .Err}}{{else}}{{with .Data}}
+<h1>CSP cases <span class="muted">{{len .Open}} open</span></h1>
+
+<h2>Open <span class="muted">oldest first</span></h2>
+{{if .Open}}
+<table class="grid">
+  {{template "casehead"}}
+  <tbody>{{template "caserows" .Open}}</tbody>
+</table>
+{{else}}
+<p class="empty">No open cases: nothing is waiting on the cloud provider.</p>
+{{end}}
+
+<h2>Recently closed</h2>
+{{if .Recent}}
+<table class="grid">
+  {{template "casehead"}}
+  <tbody>{{template "caserows" .Recent}}</tbody>
+</table>
+{{else}}
+<p class="empty">No closed cases yet.</p>
+{{end}}
+{{end}}{{end}}
+{{end}}
