@@ -21,7 +21,8 @@ spec:
         {{- include "node-health.controlPlaneAffinity" . | nindent 8 }}
       containers:
         - name: dash
-          image: {{ include "node-health.image" $c }}
+          image: {{ include "node-health.image" . }}
+          command: ["node-health-dash"]
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: NODE_HEALTH_CONTROLLER_URL

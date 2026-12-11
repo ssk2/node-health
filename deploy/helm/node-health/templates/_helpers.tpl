@@ -11,9 +11,9 @@ app.kubernetes.io/name: {{ .name }}
 app.kubernetes.io/instance: {{ .ctx.Release.Name }}
 {{- end }}
 
-{{/* Image for one component. Call with (dict "ctx" . "name" "node-monitor"). */}}
+{{/* The one image that holds every binary. Each container picks its binary with `command`. */}}
 {{- define "node-health.image" -}}
-{{ .ctx.Values.image.registry }}/{{ .name }}:{{ .ctx.Values.image.tag | default .ctx.Chart.AppVersion }}
+{{ .Values.image.registry }}/{{ .Values.image.name }}:{{ .Values.image.tag | default .Chart.AppVersion }}
 {{- end }}
 
 {{- define "node-health.spannerEmulatorHost" -}}

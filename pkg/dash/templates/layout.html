@@ -1,0 +1,77 @@
+{{/* The page shell. Each page file defines "content"; fragments render "content" or "banner" alone. */}}
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
+<title>{{.Title}} · node-health</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">node-health</a>
+  <nav>
+    <a href="/"{{if eq .Active "fleet"}} class="active" aria-current="page"{{end}}>Fleet</a>
+    <a href="/signals"{{if eq .Active "signals"}} class="active" aria-current="page"{{end}}>Signals</a>
+    <a href="/cases"{{if eq .Active "cases"}} class="active" aria-current="page"{{end}}>CSP cases</a>
+  </nav>
+  <span class="version">{{.Version}}</span>
+</header>
+<div id="banner" hx-get="/fragments/banner" hx-trigger="every {{.BannerSeconds}}s" hx-swap="innerHTML">{{template "banner" .Banner}}</div>
+<div id="conn-lost" hidden><div class="alert alert-error" role="alert"><strong>Dashboard server unreachable.</strong> What is shown below is no longer updating.</div></div>
+<main id="content"{{if .RefreshURL}} hx-get="{{.RefreshURL}}" hx-trigger="every {{.RefreshSeconds}}s" hx-swap="innerHTML"{{end}}>
+{{template "content" .}}
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "banner"}}
+{{if .Err}}
+<div class="alert alert-error" role="alert"><strong>Cannot read controller state.</strong> {{.Err}}</div>
+{{else}}
+  {{if .BrakeOn}}
+  <div class="alert alert-brake" role="alert">
+    <strong>Fleet brake is ON: automation is halted.</strong>
+    {{if .BrakeReason}}<span class="brake-reason">{{.BrakeReason}}</span>{{end}}
+    <span class="brake-since">Tripped {{.BrakeAge}} ago ({{.BrakeSince}})</span>
+  </div>
+  {{end}}
+  {{if .NeverRun}}
+  <div class="alert alert-warn" role="status"><strong>Controller has never run.</strong> No state row for controller “{{.ControllerID}}”. Nothing will change machine state until it starts.</div>
+  {{else if .Stale}}
+  <div class="alert alert-warn" role="status"><strong>Controller heartbeat is stale.</strong> Last heartbeat {{.HeartbeatAge}} ago{{if .Leader}} from {{.Leader}}{{end}}. Machine states will not change while it is down.</div>
+  {{else}}
+  <div class="controller-ok" role="status"><span class="dot" aria-hidden="true"></span>Controller “{{.ControllerID}}” heartbeat {{.HeartbeatAge}} ago{{if .Leader}} · leader {{.Leader}}{{end}}{{if not .BrakeOn}} · fleet brake off{{end}}</div>
+  {{end}}
+{{end}}
+{{end}}
+
+{{define "error"}}
+<div class="alert alert-error" role="alert"><strong>Cannot read the store.</strong> {{.}}</div>
+{{end}}
+
+{{define "state"}}<span class="badge state-{{.}}">{{.}}</span>{{end}}
+
+{{define "flags"}}{{if .NeedsHuman}} <span class="flag flag-human" title="The latest repair action is notify: automation has stopped for this machine">needs human</span>{{end}}{{if .OverSLO}} <span class="flag flag-slo" title="In {{.State}} for longer than {{.SLO}}">over SLO ({{.SLO}})</span>{{end}}{{if .Displaced}} <span class="flag flag-displaced" title="Its node now runs different hardware; the controller will retire this machine">displaced</span>{{end}}{{end}}
+
+{{define "caserows"}}
+{{range .}}
+<tr>
+  <td class="nowrap"><span class="mono">{{if .Ref}}{{.Ref}}{{else}}{{.CaseID}}{{end}}</span><div class="sub">{{.CSP}}</div></td>
+  <td class="nowrap"><a href="/machines/{{.MachineID}}">{{if .NodeName}}{{.NodeName}}{{else}}no node{{end}}</a><div class="sub mono">{{.MachineShort}}</div></td>
+  <td>{{.Reason}}</td>
+  <td><span class="badge case-{{.Status}}">{{.Status}}</span></td>
+  <td class="num">{{.Age}}{{if not .Open}}<div class="sub">to close</div>{{end}}</td>
+  <td class="nowrap">{{.OpenedAt}}<div class="sub">updated {{.UpdatedAgo}} ago</div></td>
+  <td>{{.Resolution}}{{if .EvidenceURI}}<div class="sub mono">{{.EvidenceURI}}</div>{{end}}</td>
+</tr>
+{{end}}
+{{end}}
+
+{{define "casehead"}}
+<thead><tr><th>Case</th><th>Machine</th><th>Fault reason</th><th>Status</th><th class="num">Age</th><th>Opened</th><th>Resolution and evidence</th></tr></thead>
+{{end}}

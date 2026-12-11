@@ -22,7 +22,8 @@ spec:
         {{- include "node-health.controlPlaneAffinity" . | nindent 8 }}
       containers:
         - name: csp-mock
-          image: {{ include "node-health.image" $c }}
+          image: {{ include "node-health.image" . }}
+          command: ["csp-mock"]
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - { name: http, containerPort: 8080 }

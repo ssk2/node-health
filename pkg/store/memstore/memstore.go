@@ -535,6 +535,25 @@ func (s *Store) DetachNode(_ context.Context, machineID, nodeUID string) error {
 	return nil
 }
 
+func (s *Store) InsertRepairAction(_ context.Context, a store.RepairAction) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a.ActionID == "" {
+		return fmt.Errorf("memstore: repair action needs an action ID")
+	}
+	if _, ok := s.machines[a.MachineID]; !ok {
+		return notFound("machine", a.MachineID)
+	}
+	if _, dup := s.actions[a.MachineID][a.ActionID]; dup {
+		return nil
+	}
+	if s.actions[a.MachineID] == nil {
+		s.actions[a.MachineID] = map[string]store.RepairAction{}
+	}
+	s.actions[a.MachineID][a.ActionID] = a
+	return nil
+}
+
 func (s *Store) UpdateRepairAction(_ context.Context, a store.RepairAction) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

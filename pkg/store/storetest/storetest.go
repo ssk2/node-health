@@ -585,6 +585,35 @@ func testRepairActions(t *testing.T, s store.Store) {
 	if err := s.UpdateRepairAction(ctx, store.RepairAction{MachineID: m.ID, ActionID: "nope"}); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("update missing action = %v", err)
 	}
+
+	// An action with no state change: a notify for a machine that stays put.
+	before, _ := s.GetMachine(ctx, m.ID)
+	note := store.RepairAction{
+		MachineID: m.ID, ActionID: "n1", Signature: "xid:79", RuleName: "r", Rung: 1, Action: policy.ActionNotify,
+		Status: store.ActionSucceeded, CreatedAt: t0.Add(12 * 24 * time.Hour), PolicyVersion: "v1",
+	}
+	if err := s.InsertRepairAction(ctx, note); err != nil {
+		t.Fatalf("InsertRepairAction: %v", err)
+	}
+	all, _ := s.ListRepairActions(ctx, store.ActionFilter{MachineID: m.ID})
+	if len(all) != 4 || all[0].ActionID != "n1" || all[0].Action != policy.ActionNotify {
+		t.Errorf("after insert, newest first = %+v", all)
+	}
+	if after, _ := s.GetMachine(ctx, m.ID); after.State != before.State || after.StateVersion != before.StateVersion {
+		t.Errorf("InsertRepairAction moved the machine: %s v%d -> %s v%d", before.State, before.StateVersion, after.State, after.StateVersion)
+	}
+	// The same ID again is a no-op, not an error and not an overwrite.
+	again := note
+	again.Error = "overwritten"
+	if err := s.InsertRepairAction(ctx, again); err != nil {
+		t.Errorf("repeat InsertRepairAction = %v", err)
+	}
+	if all, _ = s.ListRepairActions(ctx, store.ActionFilter{MachineID: m.ID}); len(all) != 4 || all[0].Error != "" {
+		t.Errorf("repeat insert changed the row: %+v", all)
+	}
+	if err := s.InsertRepairAction(ctx, store.RepairAction{MachineID: "no-such-machine", ActionID: "n2"}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("insert for a missing machine = %v", err)
+	}
 }
 
 func testPreflightAndCases(t *testing.T, s store.Store) {
