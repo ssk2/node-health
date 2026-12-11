@@ -1,15 +1,16 @@
 // Package component adapts the component preflight suite to the preflight
 // contract. The suite is the Rust binary node-component-preflight
-// (preflight-rs/): stressors for a node's CPU, memory and storage that print
-// one JSON document. This package runs the binary and turns the document
+// (preflight-rs/): stressors for a node's CPU, memory, storage and GPUs that
+// print one JSON document. This package runs the binary and turns the document
 // into profile.CheckResult values, so a failed result becomes a
 // preflight:<failure> event through pkg/preflight/runner like any other.
 //
 // Each stressor is its own profile.Check, and each Check runs the binary
 // once with just that stressor. That maps cleanly onto the suite contract: a
 // result row is keyed by (check name, device), the runner gives every check
-// its own timeout, and a stressor that cannot run (a GPU stressor in a build
-// without CUDA) is an ERROR for that check alone while the others still
+// its own timeout, and a stressor that cannot run (a GPU stressor where
+// there is no NVIDIA driver, or in the static build of the binary, which
+// cannot load one) is an ERROR for that check alone while the others still
 // report. One Check running everything would have one name for all rows and
 // would lose every result when one stressor could not run. The cost is a
 // process start per stressor, which is nothing next to the stress itself.
@@ -55,9 +56,13 @@ const (
 	CheckMemoryPattern  = "memory_pattern"
 	CheckStorageScratch = "storage_scratch"
 
-	// The GPU stressors the design names. The binary recognises them and
-	// reports them unavailable until it is built with CUDA, which makes the
-	// Check an error.
+	// The GPU stressors. They need the glibc build of the binary (the
+	// component-preflight image) and the NVIDIA driver in the container;
+	// without those the binary reports them unavailable, which makes the
+	// Check an error. gpu_nvlink_bandwidth is also unavailable with fewer
+	// than two GPUs, and gpu_dcgm_diag without dcgmi and a host engine.
+	// Their device IDs are gpu<N>, the NVML index, and gpu<N>-gpu<M> for
+	// a copy from one GPU to another.
 	CheckGPUHBMBandwidth     = "gpu_hbm_bandwidth"
 	CheckGPUTensorCore       = "gpu_tensor_core"
 	CheckGPUNVLinkBandwidth  = "gpu_nvlink_bandwidth"
@@ -76,7 +81,45 @@ const (
 	FailureStorageMiscompare      = "storage_miscompare"
 	FailureStorageIOError         = "storage_io_error"
 	FailureStorageThroughputLow   = "storage_throughput_low"
+
+	// A GPU returned an error while it was being stressed.
+	FailureGPUDeviceError = "gpu_device_error"
+	// gpu_hbm_bandwidth.
+	FailureGPUMemoryMiscompare   = "gpu_memory_miscompare"
+	FailureGPUMemoryBandwidthLow = "gpu_memory_bandwidth_low"
+	// gpu_tensor_core, and the soak for the first and the last.
+	FailureGPUDigestMismatch      = "gpu_digest_mismatch"
+	FailureGPUKnownAnswerMismatch = "gpu_known_answer_mismatch"
+	FailureGPUDigestDisagreement  = "gpu_digest_disagreement"
+	FailureGPUComputeSlow         = "gpu_compute_slow"
+	// gpu_power_thermal_soak.
+	FailureGPUThermalThrottle = "gpu_thermal_throttle"
+	FailureGPUPowerThrottle   = "gpu_power_throttle"
+	FailureGPUClockThrottle   = "gpu_clock_throttle"
+	FailureGPUOverTemperature = "gpu_over_temperature"
+	FailureGPUPowerLow        = "gpu_power_low"
+	FailureGPUThroughputDrop  = "gpu_throughput_drop"
+	// gpu_nvlink_bandwidth.
+	FailureGPUP2PMiscompare   = "gpu_p2p_miscompare"
+	FailureGPUP2PBandwidthLow = "gpu_p2p_bandwidth_low"
+	// gpu_dcgm_diag.
+	FailureGPUDCGMDiagFailed = "gpu_dcgm_diag_failed"
 )
+
+// Failures is every failure name the binary can report.
+func Failures() []string {
+	return []string{
+		FailureCPUDigestMismatch, FailureCPUKnownAnswerMismatch, FailureCPUDigestDisagreement,
+		FailureCPUCoreSlow, FailureMemoryMiscompare, FailureMemoryBandwidthLow,
+		FailureStorageMiscompare, FailureStorageIOError, FailureStorageThroughputLow,
+		FailureGPUDeviceError, FailureGPUMemoryMiscompare, FailureGPUMemoryBandwidthLow,
+		FailureGPUDigestMismatch, FailureGPUKnownAnswerMismatch, FailureGPUDigestDisagreement,
+		FailureGPUComputeSlow, FailureGPUThermalThrottle, FailureGPUPowerThrottle,
+		FailureGPUClockThrottle, FailureGPUOverTemperature, FailureGPUPowerLow,
+		FailureGPUThroughputDrop, FailureGPUP2PMiscompare, FailureGPUP2PBandwidthLow,
+		FailureGPUDCGMDiagFailed,
+	}
+}
 
 // Keys this package adds to CheckResult.Details.
 const (
@@ -92,7 +135,7 @@ func HostChecks() []string {
 	return []string{CheckCPUCompute, CheckMemoryPattern, CheckStorageScratch}
 }
 
-// GPUChecks are the stressors that need CUDA.
+// GPUChecks are the stressors that need an NVIDIA GPU and its driver.
 func GPUChecks() []string {
 	return []string{CheckGPUHBMBandwidth, CheckGPUTensorCore, CheckGPUNVLinkBandwidth,
 		CheckGPUPowerThermalSoak, CheckGPUDCGMDiag}
@@ -152,8 +195,55 @@ type Config struct {
 	// Zero is no limit.
 	StorageMinMBps float64
 
+	// GPUMemoryFraction is the share of each GPU's free memory that
+	// gpu_hbm_bandwidth fills and verifies. Zero means the binary's
+	// default, 0.9.
+	GPUMemoryFraction float64
+	// GPUMemoryMinGBps fails a GPU whose copy bandwidth is below it. Zero
+	// is no limit. It comes from the profile's fleet baseline.
+	GPUMemoryMinGBps float64
+	// GPUMatrixSize, GPURounds and GPUCycles size gpu_tensor_core: cycles
+	// of rounds of an n x n matmul. Zero means the binary's defaults, for
+	// which it has a known answer.
+	GPUMatrixSize uint32
+	GPURounds     uint64
+	GPUCycles     uint64
+	// GPUSlowFraction fails a GPU, or a pair of GPUs, below this fraction
+	// of its peers' median, and in the soak a GPU whose power is below
+	// this fraction of its peers' or whose throughput at the end is below
+	// this fraction of the start's. Zero means the binary's default.
+	GPUSlowFraction float64
+	// GPUMinRate fails a GPU below this many matmul rounds per second in
+	// gpu_tensor_core. Zero is no limit.
+	GPUMinRate float64
+	// GPUSoakTime is how long gpu_power_thermal_soak holds the load. Zero
+	// means the time budget less a tenth, which is also the most.
+	GPUSoakTime time.Duration
+	// GPUSoakMatrixSize and GPUSoakRounds size the soak's load. Zero means
+	// the binary's defaults, chosen to keep an H100 near its power limit.
+	GPUSoakMatrixSize uint32
+	GPUSoakRounds     uint64
+	// GPUMaxTempC fails a GPU that reaches this temperature in the soak.
+	// Zero means the GPU's own slowdown temperature.
+	GPUMaxTempC float64
+	// GPUNVLinkBytes is the size of each peer-to-peer copy. Zero means
+	// the binary's default.
+	GPUNVLinkBytes uint64
+	// GPUNVLinkMinGBps fails a pair of GPUs below this bandwidth. Zero is
+	// no limit.
+	GPUNVLinkMinGBps float64
+	// DCGMLevel is the dcgmi diag -r level, 1 to 4. Zero means the
+	// binary's default, 2.
+	DCGMLevel int
+	// DCGMHost is the DCGM host engine, as dcgmi --host takes it. Empty
+	// means dcgmi's default.
+	DCGMHost string
+	// DCGMI is the dcgmi to run. Empty means dcgmi on PATH.
+	DCGMI string
+
 	// InjectFaults are fault specs for tests and the k3d demo, e.g.
-	// "cpu_compute:cpu3" (see preflight-rs/README.md). Each goes to the
+	// "cpu_compute:cpu3" or "gpu_tensor_core:gpu0" (see
+	// preflight-rs/README.md). Each goes to the
 	// Check it names. A result from an injected run carries
 	// DetailInjected. Never set it from anything but a deliberate test
 	// switch.
@@ -228,6 +318,65 @@ func (c Config) args(check string) []string {
 		}
 		if c.StorageMinMBps > 0 {
 			add("--storage-min-mbps", float(c.StorageMinMBps))
+		}
+	case CheckGPUHBMBandwidth:
+		if c.GPUMemoryFraction > 0 {
+			add("--gpu-memory-fraction", float(c.GPUMemoryFraction))
+		}
+		if c.GPUMemoryMinGBps > 0 {
+			add("--gpu-memory-min-gbps", float(c.GPUMemoryMinGBps))
+		}
+	case CheckGPUTensorCore:
+		if c.GPUMatrixSize > 0 {
+			add("--gpu-matrix-size", strconv.FormatUint(uint64(c.GPUMatrixSize), 10))
+		}
+		if c.GPURounds > 0 {
+			add("--gpu-rounds", strconv.FormatUint(c.GPURounds, 10))
+		}
+		if c.GPUCycles > 0 {
+			add("--gpu-cycles", strconv.FormatUint(c.GPUCycles, 10))
+		}
+		if c.GPUSlowFraction > 0 {
+			add("--gpu-slow-fraction", float(c.GPUSlowFraction))
+		}
+		if c.GPUMinRate > 0 {
+			add("--gpu-min-rate", float(c.GPUMinRate))
+		}
+	case CheckGPUPowerThermalSoak:
+		if c.GPUSoakTime > 0 {
+			add("--gpu-soak-time", strconv.FormatInt(c.GPUSoakTime.Milliseconds(), 10)+"ms")
+		}
+		if c.GPUSoakMatrixSize > 0 {
+			add("--gpu-soak-matrix-size", strconv.FormatUint(uint64(c.GPUSoakMatrixSize), 10))
+		}
+		if c.GPUSoakRounds > 0 {
+			add("--gpu-soak-rounds", strconv.FormatUint(c.GPUSoakRounds, 10))
+		}
+		if c.GPUSlowFraction > 0 {
+			add("--gpu-slow-fraction", float(c.GPUSlowFraction))
+		}
+		if c.GPUMaxTempC > 0 {
+			add("--gpu-max-temp", float(c.GPUMaxTempC))
+		}
+	case CheckGPUNVLinkBandwidth:
+		if c.GPUNVLinkBytes > 0 {
+			add("--gpu-nvlink-bytes", strconv.FormatUint(c.GPUNVLinkBytes, 10))
+		}
+		if c.GPUNVLinkMinGBps > 0 {
+			add("--gpu-nvlink-min-gbps", float(c.GPUNVLinkMinGBps))
+		}
+		if c.GPUSlowFraction > 0 {
+			add("--gpu-slow-fraction", float(c.GPUSlowFraction))
+		}
+	case CheckGPUDCGMDiag:
+		if c.DCGMLevel > 0 {
+			add("--dcgm-level", strconv.Itoa(c.DCGMLevel))
+		}
+		if c.DCGMHost != "" {
+			add("--dcgm-host", c.DCGMHost)
+		}
+		if c.DCGMI != "" {
+			add("--dcgmi", c.DCGMI)
 		}
 	}
 	for _, f := range c.faultsFor(check) {

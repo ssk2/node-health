@@ -150,7 +150,7 @@ func TestSuiteThroughRunner(t *testing.T) {
 	}
 	withGPU := canned{
 		component.CheckGPUHBMBandwidth: document(component.CheckGPUHBMBandwidth, "unavailable",
-			"gpu_hbm_bandwidth is not available in this build: it needs CUDA and an NVIDIA GPU"),
+			"gpu_hbm_bandwidth is not available: cannot load libcuda.so.1, so there is no NVIDIA driver in this container"),
 	}
 	for k, v := range faulty {
 		withGPU[k] = v
@@ -209,7 +209,7 @@ func TestSuiteThroughRunner(t *testing.T) {
 			t.Fatalf("outcome %s, want ERROR", rep.Outcome)
 		}
 		if len(rep.Errors) != 1 || rep.Errors[0].Check != component.CheckGPUHBMBandwidth ||
-			!strings.Contains(rep.Errors[0].Err.Error(), "not available in this build") {
+			!strings.Contains(rep.Errors[0].Err.Error(), "the check is not available: gpu_hbm_bandwidth is not available") {
 			t.Errorf("errors = %+v", rep.Errors)
 		}
 		if len(evs) != 2 {
@@ -300,11 +300,22 @@ func TestIntegrationRealBinary(t *testing.T) {
 		}
 	})
 
-	t.Run("a GPU stressor is an error", func(t *testing.T) {
-		rep, _, _ := runSuite(t, component.Suite(cfg, component.CheckMemoryPattern, component.CheckGPUTensorCore))
-		if rep.Outcome != store.PreflightError || len(rep.Errors) != 1 ||
-			!strings.Contains(rep.Errors[0].Err.Error(), "not available in this build") {
-			t.Fatalf("outcome %s, errors %+v; want ERROR for the GPU check", rep.Outcome, rep.Errors)
+	// There is no NVIDIA driver where this runs, and the binary `make
+	// component-integration` builds is the static one, which could not
+	// load it anyway.
+	t.Run("a GPU stressor without a GPU is an error, not a pass", func(t *testing.T) {
+		names := append([]string{component.CheckMemoryPattern}, component.GPUChecks()...)
+		rep, rows, _ := runSuite(t, component.Suite(cfg, names...))
+		if rep.Outcome != store.PreflightError || len(rep.Errors) != len(component.GPUChecks()) {
+			t.Fatalf("outcome %s, errors %+v; want ERROR for each GPU check", rep.Outcome, rep.Errors)
+		}
+		for i, e := range rep.Errors {
+			if e.Check != component.GPUChecks()[i] || !strings.Contains(e.Err.Error(), e.Check+" is not available: ") {
+				t.Errorf("error %d = %+v", i, e)
+			}
+		}
+		if len(rows) != 1 || rows[0].CheckName != component.CheckMemoryPattern {
+			t.Errorf("rows = %+v, want only memory_pattern's", rows)
 		}
 	})
 
