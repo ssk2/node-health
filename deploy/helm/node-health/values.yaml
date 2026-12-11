@@ -34,6 +34,21 @@ controller:
   infra: dry-run
   resources: {}
 
+preflight:
+  # fast: the profile's own checks. extended: those, then the component
+  # stressors (node-component-preflight) named below.
+  suite: fast
+  component:
+    # Stressors: names, or host, gpu, all. Empty is host (CPU, memory, storage).
+    checks: ""
+    # Sizes in bytes and a per-stressor time budget; empty is the binary's
+    # default (256M of memory, a 64M scratch file, 60s).
+    memoryBytes: ""
+    storageBytes: ""
+    timeBudget: ""
+    # Directory on the disk to test, inside the preflight pod. Empty is /tmp.
+    scratchDir: ""
+
 nodeMonitor:
   # Needs /dev/kmsg, hostPID and the DCGM socket on real GPU nodes.
   privileged: true

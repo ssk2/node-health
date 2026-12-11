@@ -51,6 +51,16 @@ spec:
               value: {{ .Values.controller.infra | quote }}
             - name: NODE_HEALTH_PREFLIGHT_IMAGE
               value: {{ include "node-health.image" . }}
+            - name: NODE_HEALTH_PREFLIGHT_SUITE
+              value: {{ .Values.preflight.suite | quote }}
+            {{- with .Values.preflight.component }}
+            {{- range $name, $value := dict "NODE_HEALTH_COMPONENT_CHECKS" .checks "NODE_HEALTH_COMPONENT_MEMORY_BYTES" .memoryBytes "NODE_HEALTH_COMPONENT_STORAGE_BYTES" .storageBytes "NODE_HEALTH_COMPONENT_TIME_BUDGET" .timeBudget "NODE_HEALTH_COMPONENT_SCRATCH_DIR" .scratchDir }}
+            {{- if $value }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: NODE_HEALTH_CSP
               value: {{ .Values.csp.provider | quote }}
             {{- if eq .Values.csp.provider "mock" }}

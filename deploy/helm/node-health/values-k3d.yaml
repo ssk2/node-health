@@ -12,6 +12,13 @@ controller:
   # k3d repairs are simulated against the agent containers, so run them.
   dryRun: false
   infra: k3d
+preflight:
+  # Run the real host stressors in the demo, kept small: four nodes share
+  # one laptop.
+  suite: extended
+  component:
+    memoryBytes: "67108864"
+    storageBytes: "16777216"
 csp:
   provider: mock
 spanner:
