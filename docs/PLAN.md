@@ -74,5 +74,5 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 - [ ] A machine whose CSP case is rejected (no fault found) stays in CSP_REPAIR with no way back short of new hardware; on a one-node pool that ends the demo. Needs an operator action
 - IAP in front of the dashboard: out of scope. The dashboard Service stays ClusterIP and is reached with `kubectl port-forward`; nothing is exposed publicly.
 - [ ] Optional: Managed Service for Prometheus
-- [ ] Teardown script, so the GPU node is not left running (`hack/gke-down.sh` exists and has not been run yet)
+- [x] Teardown script, so the GPU node is not left running (`hack/gke-down.sh`). Run with `--all` on 2026-12-11: the GPU pool, cluster, Spanner instance, evidence bucket and registry are deleted, and the project was checked to hold no VMs, disks, addresses or load balancers afterwards. The project, its service accounts and enabled APIs remain; `hack/gke-up.sh` rebuilds the rest
 
