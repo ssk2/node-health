@@ -21,6 +21,8 @@ spanner:
   # cannot change the schema. It is applied once from an operator's machine
   # with hack/gke-migrate (the same EnsureSchema the migrate Job runs).
   migrate: false
+  # The service accounts have no monitoring.metricWriter.
+  disableClientMetrics: true
 spannerEmulator:
   enabled: false
 

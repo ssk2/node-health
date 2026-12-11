@@ -19,6 +19,10 @@ spanner:
   emulatorHost: ""
   # Run a Job that applies the schema. Needs DDL rights on real Spanner.
   migrate: false
+  # Stop the Spanner client exporting its own metrics to Cloud Monitoring. On
+  # real Spanner it tries every minute and logs PermissionDenied unless the
+  # workload's Google service account holds monitoring.metricWriter.
+  disableClientMetrics: false
 
 # GKE Workload Identity. With gcpProject set, each ServiceAccount (node-monitor,
 # node-preflight, node-health-controller, node-health-dash) is annotated to act
