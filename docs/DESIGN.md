@@ -57,7 +57,7 @@ node-monitor and preflight report into Spanner and node status; the controller r
 | --- | --- | --- | --- | --- |
 | node-monitor | DaemonSet (privileged, hostPID, /dev/kmsg, DCGM socket) | kmsg (NVRM Xid lines), DCGM health watches and fields, NVML, journald (kubelet, containerd, fabricmanager), sysfs (PCIe AER, IB port counters), rasdaemon (MCE/EDAC) | Spanner `HealthEvents`; Kubernetes NodeConditions; Prometheus metrics | Detectors are plugins selected by accelerator type. Dedupes bursts (e.g. Xid 79 followed by dozens of follow-on errors) into one event with a count. |
 | node-health-controller | Deployment, 2 replicas, leader-elected (controller-runtime) | Node objects, Spanner events (change stream or tail poll), preflight Job results | `Machines.state`, `StateTransitions`, `RepairActions`; taints, labels, cordon/drain; CSP API | Runs the per-machine FSM and the remediation policy. Actions are idempotent and resumable after a controller restart. If the controller is down, nothing changes state: bad nodes stay schedulable until it returns, node-monitor keeps writing events, and the controller resumes from a stored cursor (with the fleet brake on, so a backlog cannot drain the fleet). The dashboard shows the controller's last heartbeat. |
-| node-preflight | Job per node, created by the controller | Node GPUs, NVLink, NICs | Spanner `PreflightRuns`; Job status | Gates the node via a startup taint. Same image runs as a periodic or post-repair check. |
+| node-preflight | Job per node, created by the controller | Node GPUs, NVLink, NICs | Spanner `PreflightRuns`; Job status | Gates the node via a startup taint. Same image runs as the post-repair check. |
 | node-health-db | Cloud Spanner (GoogleSQL dialect) |  |  | Keyed on hardware identity, not node name. Change streams feed the controller and dashboards. Retention: raw events 400 days (row deletion policy); machines, devices, transitions, actions, preflight runs and CSP cases kept indefinitely, since they are small and carry the recidivism history. |
 | node-health-dash | Deployment + Service | Spanner (read-only, stale reads) |  | Fleet state, machine timeline, XID heatmap, recidivism, CSP cases. |
 | csp-mock | Deployment + Service |  | Its own in-memory or Spanner case store | Mirrors the GCE `reportHostAsFaulty` contract so the real API is a drop-in later. |
@@ -466,9 +466,9 @@ Nodes register with the taint `node-health.io/untested=true:NoSchedule` (node po
 | Intra-node NCCL all-reduce (nccl-tests) | NVLink or NVSwitch degradation | Bus bandwidth within X% of fleet baseline |
 | GPU-to-NIC bandwidth (ib\_write\_bw or TCPX test) | GPUDirect RDMA path and NIC health | Within X% of baseline per NIC |
 
-Thresholds are relative to a fleet baseline stored per profile, not hard-coded numbers, so they survive driver upgrades. The stretch goal (component suite) adds targeted stressors: HBM bandwidth, tensor-core FP8/BF16 throughput, NVLink per-link bandwidth, power and thermal soak, and DCGM level 3 or 4 on a slower periodic cadence.
+Thresholds are relative to a fleet baseline stored per profile, not hard-coded numbers, so they survive driver upgrades. The stretch goal (component suite) adds targeted stressors: HBM bandwidth, tensor-core FP8/BF16 throughput, NVLink per-link bandwidth, power and thermal soak, and DCGM level 3 or 4.
 
-**Periodic preflight.** HEALTHY nodes rerun the fast suite when idle, at most once a day, so silent degradation (SDC, slow NVLink) is caught between jobs rather than by a training run.
+**Periodic preflight (out of scope).** Preflight runs only when a machine enters UNTESTED: new, after a repair, or back from the CSP. Nothing re-tests a HEALTHY machine on a schedule, so a fault that raises no event and appears between repairs, such as intermittent silent data corruption or a slowing NVLink, is caught only by the next preflight or by a user report. The fix would be to rerun the suite on idle HEALTHY nodes on a slow cadence; the `PERIODIC` trigger value is reserved for it and nothing sets it.
 
 ## Mock CSP API
 

@@ -40,7 +40,7 @@ hack/                   one-off scripts (k3d cluster, GKE turn-up)
 - **Accelerator-specific code lives in `pkg/profile/<vendor>`.** Core packages must not import a vendor profile; they use the profile interface.
 - **Repairs are never executed for real.** On GKE the controller runs dry-run (logs and records the action). In k3d, actions are simulated against k3d containers and the fake profile.
 - **Machine identity is the hardware, not the node name.** Key by machine UUID; on cloud VMs identity is the GPU serial set plus GCE physicalHost.
-- **Out of scope:** onboarding TPU/Trainium, reusable cluster-creation tooling, alerting and paging, executing real repairs, operator hold, burn-in of new hardware, Pub/Sub ingest.
+- **Out of scope:** onboarding TPU/Trainium, reusable cluster-creation tooling, alerting and paging, executing real repairs, operator hold, burn-in of new hardware, Pub/Sub ingest, periodic re-testing of healthy machines.
 
 ## Development
 
