@@ -1,0 +1,50 @@
+# Escalation ladders for 8x H100 HGX nodes. Source: docs/DESIGN.md, "Example rules".
+# The Helm chart ships a copy as a ConfigMap; `make sync-policy` keeps it in step.
+profile: nvidia-h100-sxm-8
+rules:
+  - name: xid-79-fallen-off-bus
+    soak: 720h   # intermittent; watch for 30 days
+    match: { signature: "xid:79" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }
+      - { action: csp_report, reason: UNRECOVERABLE_GPU_ERROR }
+  - name: row-remap-pending
+    soak: 168h
+    match: { signature: "xid:63" }
+    state: DEGRADED
+    drainDeadline: 12h
+    ladder:
+      - { action: gpu_reset, max: 2, window: 720h }
+      - { action: csp_report, reason: CHIP_ERROR }
+  - name: row-remap-failure
+    match: { signature: "xid:64" }
+    state: QUARANTINED
+    ladder:
+      - { action: csp_report, reason: CHIP_ERROR }
+  - name: preflight-sdc
+    match: { signature: "preflight:matmul_checksum_mismatch" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }
+      - { action: csp_report, reason: SILENT_DATA_CORRUPTION }
+  - name: node-software-unhealthy   # kubelet, containerd, PLEG
+    match: { signature: "host:kubelet_unhealthy" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 24h }
+      - { action: recreate, max: 1, window: 168h }
+      - { action: notify }   # software or image problem, not a CSP case
+  - name: node-config-drift   # driver/VBIOS mismatch, ECC off, disk read-only
+    match: { signature: "host:config_drift" }
+    state: QUARANTINED
+    ladder:
+      - { action: recreate, max: 1, window: 168h }
+      - { action: notify }
+  - name: node-unreachable   # Node object exists but NotReady past the grace period
+    soak: 168h
+    match: { signature: "host:node_unreachable" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }   # CSP hard reset, since the node cannot be reached
+      - { action: csp_report, reason: PERFORMANCE }

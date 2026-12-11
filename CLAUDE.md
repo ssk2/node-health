@@ -22,7 +22,7 @@ Node health service for H100-class GPU fleets, built as an interview demo. It de
 cmd/<component>/        main packages, thin
 pkg/fsm/                states and legal transitions
 pkg/policy/             YAML escalation ladder, budgets, soak, fleet brake
-pkg/store/              Spanner access; schema DDL in pkg/store/schema/
+pkg/store/              Spanner access; schema DDL in schema/, in-memory store in memstore/, conformance suite in storetest/
 pkg/profile/            accelerator profiles: nvidia/, fake/ (google/, aws/ later)
 pkg/csp/                CSP client interface, GCE and mock implementations
 pkg/events/             shared event and signature types
@@ -43,6 +43,14 @@ hack/                   one-off scripts (k3d cluster, GKE turn-up)
 
 - Go throughout (latest stable). Format with `gofmt`, vet with `go vet ./...`.
 - `go test ./...` must pass without network or GPUs. Use the `fake` profile and the Spanner emulator (`SPANNER_EMULATOR_HOST`) for store tests; skip emulator tests when it is unset.
+- Store behaviour is specified by the conformance suite in `pkg/store/storetest`. Every `store.Store` implementation runs it, and a behaviour the controller relies on gets a case there. Use `pkg/store/memstore` as the store in controller, dashboard and node-monitor tests.
 - Table-driven tests for the FSM and policy: every transition and ladder step should have a case.
 - Detector parsing tests use captured real log lines as fixtures under `testdata/`.
 - Keep the demo path (`make demo` in k3d) working on main.
+
+## Commits
+
+- Commit regularly, in small self-contained steps: one piece of functionality per commit, together with its tests and any doc change it needs.
+- Every commit must build and pass `go test ./...` by itself, so history can be bisected and a single commit reverted.
+- Commit as each piece lands, not in one batch at the end of a task. Keep refactors and formatting separate from behaviour changes.
+- Subject line says what the commit adds or changes, in the imperative ("Add pkg/fsm with the 7 states"); use the body for why, when it is not obvious.
