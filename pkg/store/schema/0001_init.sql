@@ -7,15 +7,17 @@ CREATE TABLE Machines (
   csp_physical_host STRING(256),           -- GCE resourceStatus.physicalHost
   zone              STRING(64),
   topology_group_id STRING(64),
+  identity_key      STRING(MAX) NOT NULL,  -- store.IdentityKey of the hardware; what "same machine" means
   node_name         STRING(253),           -- last node this hardware ran as; current mapping is NodeAttachments
   state             STRING(16) NOT NULL,
   state_version     INT64 NOT NULL,        -- optimistic concurrency for the FSM
-  state_since       TIMESTAMP NOT NULL,
+  state_since       TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),  -- commit time of the latest transition
   first_seen        TIMESTAMP NOT NULL,
   last_heartbeat    TIMESTAMP,
   updated_at        TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (machine_id);
 
+CREATE UNIQUE INDEX MachinesByIdentity ON Machines(identity_key);  -- one row per piece of hardware, checked in the registering transaction
 CREATE INDEX MachinesByState ON Machines(accelerator_profile, state) STORING (node_name, state_since);
 CREATE NULL_FILTERED INDEX MachinesByInstance ON Machines(csp, csp_instance_id);  -- lookup; an instance outlives its hardware
 CREATE NULL_FILTERED INDEX MachinesBySerial ON Machines(host_serial);  -- lookup; not unique across retired epochs
@@ -71,6 +73,10 @@ CREATE TABLE HealthEvents (
   ROW DELETION POLICY (OLDER_THAN(event_time, INTERVAL 400 DAY));
 
 CREATE INDEX EventsBySignature ON HealthEvents(signature, event_time DESC) STORING (severity, device_id);
+-- Ingest order, for the controller's tail poll. The key only ever grows, so
+-- writes land on the index's last split: fine at a few thousand nodes, and
+-- the place to add a shard prefix (or switch to the change stream) beyond.
+CREATE INDEX EventsByIngest ON HealthEvents(ingested_at, machine_id, event_id);
 
 CREATE TABLE StateTransitions (
   machine_id        STRING(36) NOT NULL,

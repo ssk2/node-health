@@ -275,15 +275,17 @@ CREATE TABLE Machines (
   csp_physical_host STRING(256),           -- GCE resourceStatus.physicalHost
   zone              STRING(64),
   topology_group_id STRING(64),
+  identity_key      STRING(MAX) NOT NULL,  -- store.IdentityKey of the hardware; what "same machine" means
   node_name         STRING(253),           -- last node this hardware ran as; current mapping is NodeAttachments
   state             STRING(16) NOT NULL,
   state_version     INT64 NOT NULL,        -- optimistic concurrency for the FSM
-  state_since       TIMESTAMP NOT NULL,
+  state_since       TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),  -- commit time of the latest transition
   first_seen        TIMESTAMP NOT NULL,
   last_heartbeat    TIMESTAMP,
   updated_at        TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
 ) PRIMARY KEY (machine_id);
 
+CREATE UNIQUE INDEX MachinesByIdentity ON Machines(identity_key);  -- one row per piece of hardware, checked in the registering transaction
 CREATE INDEX MachinesByState ON Machines(accelerator_profile, state) STORING (node_name, state_since);
 CREATE NULL_FILTERED INDEX MachinesByInstance ON Machines(csp, csp_instance_id);  -- lookup; an instance outlives its hardware
 CREATE NULL_FILTERED INDEX MachinesBySerial ON Machines(host_serial);  -- lookup; not unique across retired epochs
@@ -339,6 +341,10 @@ CREATE TABLE HealthEvents (
   ROW DELETION POLICY (OLDER_THAN(event_time, INTERVAL 400 DAY));
 
 CREATE INDEX EventsBySignature ON HealthEvents(signature, event_time DESC) STORING (severity, device_id);
+-- Ingest order, for the controller's tail poll. The key only ever grows, so
+-- writes land on the index's last split: fine at a few thousand nodes, and
+-- the place to add a shard prefix (or switch to the change stream) beyond.
+CREATE INDEX EventsByIngest ON HealthEvents(ingested_at, machine_id, event_id);
 
 CREATE TABLE StateTransitions (
   machine_id        STRING(36) NOT NULL,
@@ -428,11 +434,13 @@ CREATE TABLE ControllerState (
 CREATE CHANGE STREAM HealthStream FOR HealthEvents, PreflightRuns, CspCases;
 ```
 
-**Current mapping versus history.** A VM instance and its node name can outlive the hardware under them: after a GCE host repair the same instance ID comes back on different GPUs. So `Machines` allows many rows per instance and per node name, one per piece of hardware that has ever been there, and `NodeAttachments` holds the single current one. When node-monitor registers, one transaction resolves the hardware identity to a `Machines` row (inserting it if new) and points the node's attachment at it. If the attachment pointed at another machine, that machine is now displaced: it is not RETIRED yet, but no node maps to it, and the controller retires it with `identity_changed`.
+**Current mapping versus history.** A VM instance and its node name can outlive the hardware under them: after a GCE host repair the same instance ID comes back on different GPUs. So `Machines` allows many rows per instance and per node name, one per piece of hardware that has ever been there, and `NodeAttachments` holds the single current one. What is unique in `Machines` is `identity_key`, the hardware identity as one string (the host serial, or on a cloud VM the CSP physical host plus the sorted GPU serials), which is how a registration finds its row. When node-monitor registers, one transaction resolves the hardware identity to a `Machines` row (inserting it if new) and points the node's attachment at it. If the attachment pointed at another machine, that machine is now displaced: it is not RETIRED yet, but no node maps to it, and the controller retires it with `identity_changed`.
 
 **Concurrency.** The controller updates `Machines.state` in a read-write transaction that checks `state_version`, inserts the `StateTransitions` row and any `RepairActions` row in the same commit. Two controller replicas, or a controller and a human in the dashboard, cannot race a machine into two states.
 
-**Controller state.** The controller saves its event cursor, a heartbeat and the fleet brake's status in `ControllerState` as it works. After a restart it resumes from the cursor. The dashboard shows the heartbeat age and the brake, which is how a stopped controller or a tripped brake becomes visible without alerting.
+**Controller state.** The controller saves its event cursor, a heartbeat and the fleet brake's status in `ControllerState` as it works. After a restart it resumes from the cursor, reading `HealthEvents` in ingest order through `EventsByIngest`. Events written in one commit share a commit timestamp, so the cursor is the triple (ingested\_at, machine\_id, event\_id). The dashboard shows the heartbeat age and the brake, which is how a stopped controller or a tripped brake becomes visible without alerting.
+
+**Migrations.** The DDL above is `pkg/store/schema/0001_init.sql`; later changes are added as further numbered files. A binary started with `NODE_HEALTH_STORE_MIGRATE=true` applies the files a database does not have yet and records each by name in a `SchemaMigrations` table, which it creates itself. On the Spanner emulator it also creates the instance and database.
 
 **Recidivism** is a query, not a table: repair cycles per machine (and per GPU serial through `DevicesBySerial`) over 30 and 90 days, where a cycle is a HEALTHY to QUARANTINED transition. If the dashboard needs it fast at fleet scale we add a nightly rollup table.
 
