@@ -113,6 +113,10 @@ type Reader interface {
 
 	GetCspCase(ctx context.Context, caseID string) (CspCase, error)
 	ListCspCases(ctx context.Context, f CaseFilter) ([]CspCase, error)
+
+	// GetControllerState returns a controller's saved state, or ErrNotFound
+	// if it has never run.
+	GetControllerState(ctx context.Context, controllerID string) (ControllerState, error)
 }
 
 // Registration is what node-monitor reports about the hardware it is running
@@ -280,4 +284,8 @@ type ControllerWriter interface {
 	UpdateRepairAction(ctx context.Context, a RepairAction) error
 	// UpsertCspCase inserts or updates a CSP case.
 	UpsertCspCase(ctx context.Context, c CspCase) error
+	// SaveControllerState writes the whole row: cursor, heartbeat and brake.
+	// The controller calls it after handling a batch of events and on a
+	// timer, so the heartbeat advances even when nothing happens.
+	SaveControllerState(ctx context.Context, c ControllerState) error
 }
