@@ -2,7 +2,6 @@ package all
 
 import (
 	"context"
-	"errors"
 	"go/build"
 	"strings"
 	"testing"
@@ -47,10 +46,11 @@ func TestProfiles(t *testing.T) {
 			if err := profile.Validate(p); err != nil {
 				t.Error(err)
 			}
-			// Stubs say so instead of pretending to work.
+			// No action does anything for a target that names no node: a
+			// stub says it is not implemented, a real action refuses.
 			for _, a := range p.Actions() {
-				if err := a.Execute(context.Background(), profile.Target{}); !errors.Is(err, profile.ErrNotImplemented) {
-					t.Errorf("action %s: want ErrNotImplemented, got %v", a.Name(), err)
+				if err := a.Execute(context.Background(), profile.Target{}); err == nil {
+					t.Errorf("action %s: Execute succeeded on an empty target", a.Name())
 				}
 			}
 		})
