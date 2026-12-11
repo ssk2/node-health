@@ -1,6 +1,7 @@
 package dash
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -412,7 +413,15 @@ func TestBuildSignals(t *testing.T) {
 		ev("m4", "xid:31", "gpu11", 3*time.Hour, 1),
 		ev("m9", "xid:79", "gpu3", 25*time.Hour, 1), // outside the window
 	}
-	s := BuildSignals(evs, ParseWindow("24h"), t0)
+	hosts := []SignalHost{
+		{Machine: store.Machine{ID: "m1", NodeName: "node-a", State: fsm.Quarantined}, GPUs: 8},
+		{Machine: store.Machine{ID: "m2", NodeName: "node-b", State: fsm.Healthy}, GPUs: 8},
+		{Machine: store.Machine{ID: "m3", State: fsm.Healthy}, GPUs: 1},                     // no node name; one GPU
+		{Machine: store.Machine{ID: "m5", NodeName: "node-e", State: fsm.Healthy}, GPUs: 8}, // quiet
+		{Machine: store.Machine{ID: "m9", NodeName: "node-z", State: fsm.Retired}, GPUs: 8}, // retired, nothing in the window
+		{Machine: store.Machine{ID: "m4", NodeName: "node-d", State: fsm.Retired}, GPUs: 8}, // retired, with an event
+	}
+	s := BuildSignals(evs, hosts, ParseWindow("24h"), t0)
 
 	if s.Events != 8 {
 		t.Errorf("events = %d, want 8", s.Events)
@@ -463,10 +472,52 @@ func TestBuildSignals(t *testing.T) {
 	if !reflect.DeepEqual(s.HotSpots, wantSlots) {
 		t.Errorf("hot spots:\n got %+v\nwant %+v", s.HotSpots, wantSlots)
 	}
+
+	// The GPU grid: a row per host, most events first then by name; a
+	// retired machine only when it has events; a cell per hot-spot column.
+	var rows []string
+	for _, h := range s.Hosts {
+		line := fmt.Sprintf("%s %s %d:", h.Name, h.State, h.Events)
+		if len(h.Cells) != len(wantSlots) {
+			t.Fatalf("%s has %d cells, want %d", h.Name, len(h.Cells), len(wantSlots))
+		}
+		for _, c := range h.Cells {
+			switch {
+			case !c.Present:
+				line += " -"
+			default:
+				line += fmt.Sprintf(" %d/%d", c.Count, c.Level)
+			}
+		}
+		rows = append(rows, line)
+	}
+	wantRows := []string{
+		"node-a QUARANTINED 2: 1/2 0/0 0/0 1/2 0/0 0/0 0/0 0/0 -",
+		"node-b HEALTHY 2: 0/0 0/0 0/0 2/4 0/0 0/0 0/0 0/0 -",
+		ShortID("m3") + " HEALTHY 1: 0/0 - - 1/2 - - - - -", // gpu3 has an event though one GPU is registered
+		"node-d RETIRED 1: 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 1/2",
+		"node-e HEALTHY 0: 0/0 0/0 0/0 0/0 0/0 0/0 0/0 0/0 -",
+	}
+	if !reflect.DeepEqual(rows, wantRows) {
+		t.Errorf("gpu grid:\n got %q\nwant %q", rows, wantRows)
+	}
+	if got := s.Hosts[1].Cells[3].Title; got != "node-b gpu3: 2 events in the last 24h" {
+		t.Errorf("cell title = %q", got)
+	}
+	if s.Hosts[0].URL != "/machines/m1" {
+		t.Errorf("url = %q", s.Hosts[0].URL)
+	}
+}
+
+func TestGPUCount(t *testing.T) {
+	n := GPUCount([]store.Device{{DeviceID: "gpu0"}, {DeviceID: "gpu1"}, {DeviceID: "nic0"}, {DeviceID: "nvswitch0"}})
+	if n != 2 {
+		t.Errorf("GPUCount = %d, want 2", n)
+	}
 }
 
 func TestBuildSignalsEmptyAndLimit(t *testing.T) {
-	s := BuildSignals(nil, ParseWindow("1h"), t0)
+	s := BuildSignals(nil, nil, ParseWindow("1h"), t0)
 	if s.Events != 0 || len(s.Top) != 0 || len(s.Heat) != 0 || len(s.HotSpots) != GPUSlots || len(s.Columns) != 12 {
 		t.Errorf("empty signals = %+v", s)
 	}
@@ -480,7 +531,7 @@ func TestBuildSignalsEmptyAndLimit(t *testing.T) {
 	for i := 0; i < TopSignatures+3; i++ {
 		evs = append(evs, ev("m1", "host:sig_"+string(rune('a'+i)), "", time.Minute, 1))
 	}
-	s = BuildSignals(evs, ParseWindow("1h"), t0)
+	s = BuildSignals(evs, nil, ParseWindow("1h"), t0)
 	if len(s.Top) != TopSignatures || len(s.Heat) != TopSignatures || s.Events != TopSignatures+3 {
 		t.Errorf("top = %d, heat = %d, events = %d", len(s.Top), len(s.Heat), s.Events)
 	}

@@ -8,6 +8,10 @@ import (
 	"time"
 
 	"github.com/ssk2/node-health/pkg/events"
+	"github.com/ssk2/node-health/pkg/fsm"
+	"github.com/ssk2/node-health/pkg/store"
+	"net/url"
+	"strings"
 )
 
 // Window is a time range the Signals page can show, cut into equal buckets
@@ -110,6 +114,97 @@ type Signals struct {
 	Columns  []string
 	Heat     []HeatRow
 	HotSpots []HotSpot
+	// Hosts is the GPU grid: one row per host, one square per GPU. Its
+	// columns are HotSpots, in order.
+	Hosts []HostGPUs
+}
+
+// GPUCell is one GPU of one host in the grid.
+type GPUCell struct {
+	Device string
+	// Present is false when the host has no GPU at this index; the square
+	// is left out.
+	Present bool
+	Count   int
+	// Level is 0 for no events and 1..HeatLevels otherwise, scaled to the
+	// busiest GPU in the grid.
+	Level int
+	Title string
+}
+
+// HostGPUs is one host in the GPU grid.
+type HostGPUs struct {
+	Name   string // node name, or the short machine ID when it has none
+	URL    string
+	State  fsm.State
+	Events int // events on its GPUs in the window
+	Cells  []GPUCell
+}
+
+// SignalHost is what the GPU grid needs to know about a machine.
+type SignalHost struct {
+	Machine store.Machine
+	// GPUs is how many GPUs the machine has registered.
+	GPUs int
+}
+
+// GPUCount counts the GPUs among a machine's devices.
+func GPUCount(devices []store.Device) int {
+	n := 0
+	for _, d := range devices {
+		if gpuDevice.MatchString(d.DeviceID) {
+			n++
+		}
+	}
+	return n
+}
+
+// buildHosts lays the events out as one row per host and one cell per GPU
+// index in cols. Hosts with the most GPU events come first. A retired
+// machine is listed only if it saw events in the window.
+func buildHosts(hosts []SignalHost, perGPU map[string]map[int]int, cols []HotSpot, w Window) []HostGPUs {
+	maxCell := 0
+	for _, byIdx := range perGPU {
+		for _, c := range byIdx {
+			maxCell = max(maxCell, c)
+		}
+	}
+	var out []HostGPUs
+	for _, h := range hosts {
+		m := h.Machine
+		row := HostGPUs{Name: m.NodeName, URL: "/machines/" + url.PathEscape(m.ID), State: m.State}
+		if row.Name == "" {
+			row.Name = ShortID(m.ID)
+		}
+		counts := perGPU[m.ID]
+		for _, col := range cols {
+			idx, _ := strconv.Atoi(strings.TrimPrefix(col.Device, "gpu"))
+			c := counts[idx]
+			cell := GPUCell{Device: col.Device, Present: idx < h.GPUs || c > 0, Count: c, Level: HeatLevel(c, maxCell)}
+			switch {
+			case !cell.Present:
+			case c == 0:
+				cell.Title = fmt.Sprintf("%s %s: no events in the last %s", row.Name, col.Device, w.Key)
+			case c == 1:
+				cell.Title = fmt.Sprintf("%s %s: 1 event in the last %s", row.Name, col.Device, w.Key)
+			default:
+				cell.Title = fmt.Sprintf("%s %s: %d events in the last %s", row.Name, col.Device, c, w.Key)
+			}
+			row.Events += c
+			row.Cells = append(row.Cells, cell)
+		}
+		if m.State == fsm.Retired && row.Events == 0 {
+			continue
+		}
+		out = append(out, row)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Events != out[j].Events {
+			return out[i].Events > out[j].Events
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
 }
 
 var gpuDevice = regexp.MustCompile(`^gpu([0-9]+)$`)
@@ -143,7 +238,9 @@ func BucketIndex(w Window, t, now time.Time) (int, bool) {
 
 // BuildSignals builds the Signals page from fleet-wide events. Events outside
 // the window are ignored, so callers may pass more than the window holds.
-func BuildSignals(evs []events.Event, w Window, now time.Time) Signals {
+//
+// hosts are the machines to draw in the GPU grid.
+func BuildSignals(evs []events.Event, hosts []SignalHost, w Window, now time.Time) Signals {
 	s := Signals{Window: w, Windows: Windows()}
 	start := now.Add(-w.Span)
 	n := w.Buckets()
@@ -161,6 +258,7 @@ func BuildSignals(evs []events.Event, w Window, now time.Time) Signals {
 	}
 	sigs := map[string]*sigStats{}
 	slots := map[int]*slotStats{}
+	perGPU := map[string]map[int]int{} // machine ID, then GPU index
 	for i := 0; i < GPUSlots; i++ {
 		slots[i] = &slotStats{machines: map[string]bool{}}
 	}
@@ -193,6 +291,10 @@ func BuildSignals(evs []events.Event, w Window, now time.Time) Signals {
 			}
 			slots[idx].events++
 			slots[idx].machines[e.MachineID] = true
+			if perGPU[e.MachineID] == nil {
+				perGPU[e.MachineID] = map[int]int{}
+			}
+			perGPU[e.MachineID][idx]++
 		}
 	}
 
@@ -266,6 +368,7 @@ func BuildSignals(evs []events.Event, w Window, now time.Time) Signals {
 			Percent:  percent(st.events, maxSlot),
 		})
 	}
+	s.Hosts = buildHosts(hosts, perGPU, s.HotSpots, w)
 	return s
 }
 

@@ -125,14 +125,20 @@ func (l loader) signals(ctx context.Context, w Window, now time.Time) (Signals, 
 		return Signals{}, err
 	}
 	var all []events.Event
+	var hosts []SignalHost
 	for _, m := range machines {
 		evs, err := l.r.ListEvents(ctx, store.EventFilter{MachineID: m.ID, Since: now.Add(-w.Span)})
 		if err != nil {
 			return Signals{}, err
 		}
 		all = append(all, evs...)
+		devices, err := l.r.ListDevices(ctx, m.ID)
+		if err != nil {
+			return Signals{}, err
+		}
+		hosts = append(hosts, SignalHost{Machine: m, GPUs: GPUCount(devices)})
 	}
-	return BuildSignals(all, w, now), nil
+	return BuildSignals(all, hosts, w, now), nil
 }
 
 func (l loader) cases(ctx context.Context, now time.Time) (Cases, error) {

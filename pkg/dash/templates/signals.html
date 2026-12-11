@@ -50,21 +50,34 @@
 <p class="empty">Nothing to plot.</p>
 {{end}}
 
-<h2>GPU slot hot spots <span class="muted">events by GPU index across the fleet</span></h2>
-<p class="note">A slot that fails on several hosts points at a board or cooling problem, not one bad GPU.</p>
-<table class="grid hotspots">
-  <thead><tr><th>Slot</th><th class="num">Events</th><th class="barcol"><span class="sr">Share</span></th><th class="num">Hosts</th><th></th></tr></thead>
+<h2>GPUs by host <span class="muted">one square per GPU; events in the last {{$w.Key}}</span></h2>
+{{if .Hosts}}
+<table class="gpugrid">
+  <thead><tr>
+    <th></th>
+    {{range .HotSpots}}<th scope="col" class="mono{{if .Hot}} hotcol{{end}}">{{.Device}}</th>{{end}}
+    <th class="num">Events</th>
+  </tr></thead>
   <tbody>
-  {{range .HotSpots}}
-  <tr{{if .Hot}} class="hot"{{end}}>
-    <td class="mono strong">{{.Device}}</td>
+  {{range .Hosts}}
+  <tr>
+    <th scope="row"><a href="{{.URL}}">{{.Name}}</a> {{template "state" .State}}</th>
+    {{range .Cells}}{{if .Present}}<td class="gpu heat-{{.Level}}" title="{{.Title}}">{{if .Count}}{{.Count}}{{end}}</td>{{else}}<td class="gpu-none"></td>{{end}}{{end}}
     <td class="num{{if not .Events}} zero{{end}}">{{.Events}}</td>
-    <td class="barcol"><div class="bar" style="width: {{.Percent}}%"></div></td>
-    <td class="num{{if not .Machines}} zero{{end}}">{{.Machines}}</td>
-    <td>{{if .Hot}}<span class="flag flag-slo">hot spot: {{.Machines}} hosts</span>{{end}}</td>
   </tr>
   {{end}}
   </tbody>
+  <tfoot><tr>
+    <th scope="row">Hosts with events</th>
+    {{range .HotSpots}}<td class="{{if .Hot}}hotcol{{else if not .Machines}}zero{{end}}"{{if .Hot}} title="{{.Device}} has events on {{.Machines}} hosts"{{end}}>{{.Machines}}</td>{{end}}
+    <td></td>
+  </tr></tfoot>
 </table>
+<p class="legend">Each square is one GPU. Fewer
+  <span class="swatch heat-1"></span><span class="swatch heat-2"></span><span class="swatch heat-3"></span><span class="swatch heat-4"></span>
+  more events. A column marked in red has events on several hosts, which points at a board or cooling problem, not one bad GPU.</p>
+{{else}}
+<p class="empty">No machines are registered.</p>
+{{end}}
 {{end}}{{end}}
 {{end}}

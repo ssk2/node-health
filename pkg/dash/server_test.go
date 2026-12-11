@@ -190,14 +190,14 @@ func TestSignalsPage(t *testing.T) {
 	h, _ := seeded(t, SeedOptions{})
 	want := []string{
 		"5 events in the last 24h", "xid:79", "xid:63", "xid:94", "xid:31", "host:config_drift",
-		"gpu0", "gpu3", "gpu7", "hot spot: 2 hosts",
+		"gpu0", "gpu3", "gpu7", "GPUs by host", `class="gpu heat-`, "has events on 2 hosts",
 		`href="/signals?window=1h"`, `href="/signals?window=24h" class="active"`, `href="/signals?window=7d"`,
 		`class="heat-4"`, "between 4h and 3h ago",
 	}
 	expect(t, h, "/signals", 200, append(want, shell, okBanner, `hx-get="/fragments/signals?window=24h"`, `every 15s`))
 	expect(t, h, "/fragments/signals", 200, want, shell)
 	expect(t, h, "/signals?window=7d", 200, []string{
-		"8 events in the last 7d", "xid:64", "preflight:matmul_checksum_mismatch", "hot spot: 3 hosts",
+		"8 events in the last 7d", "xid:64", "preflight:matmul_checksum_mismatch", "has events on 3 hosts",
 		`hx-get="/fragments/signals?window=7d"`,
 	})
 	expect(t, h, "/fragments/signals?window=1h", 200, []string{"2 events in the last 1h", "xid:63", "xid:31"}, "xid:79", "hot spot:")
@@ -248,7 +248,7 @@ func TestEmptyStore(t *testing.T) {
 	expect(t, h, "/", 200, []string{shell, never, "0 live machines", "No machines have registered yet.", "HEALTHY", "RETIRED", "No pools yet."},
 		"Retired machines", errorAlert)
 	expect(t, h, "/fragments/fleet", 200, []string{"No machines have registered yet."}, shell)
-	expect(t, h, "/signals", 200, []string{shell, never, "0 events in the last 24h", "No health events in the last 24h.", "Nothing to plot.", "gpu0", "gpu7"}, "hot spot:")
+	expect(t, h, "/signals", 200, []string{shell, never, "0 events in the last 24h", "No health events in the last 24h.", "Nothing to plot.", "No machines are registered."}, "has events on")
 	expect(t, h, "/cases", 200, []string{shell, never, "0 open", "No open cases", "No closed cases yet."})
 	expect(t, h, "/fragments/banner", 200, []string{never})
 }
