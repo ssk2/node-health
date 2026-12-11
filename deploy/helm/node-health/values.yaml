@@ -29,6 +29,9 @@ controller:
   replicas: 2
   # Record repairs without running them. Always true on GKE.
   dryRun: true
+  # How a reboot reaches below Kubernetes: dry-run (recorded only) or k3d
+  # (restarts the k3d node's container). Ignored while dryRun is true.
+  infra: dry-run
   resources: {}
 
 nodeMonitor:
