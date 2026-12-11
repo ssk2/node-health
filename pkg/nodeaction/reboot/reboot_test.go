@@ -109,3 +109,50 @@ func TestRebootError(t *testing.T) {
 		t.Fatal("want the kernel's error")
 	}
 }
+
+func TestBeforeRebootFailureLeavesNoTrace(t *testing.T) {
+	o, calls := options(t)
+	o.BeforeReboot = func() error { return errors.New("node still there") }
+	if err := Run(o); err == nil || *calls != 0 {
+		t.Fatalf("err = %v, reboot calls = %d; want an error and no reboot", err, *calls)
+	}
+	if left, _ := os.ReadDir(o.StateDir); len(left) != 0 {
+		t.Errorf("disk marker left: %v", left)
+	}
+	if left, _ := os.ReadDir(o.VolatileDir); len(left) != 0 {
+		t.Errorf("tmpfs marker left: %v", left)
+	}
+}
+
+func TestWaitNodeGone(t *testing.T) {
+	type read struct {
+		uid    string
+		exists bool
+		err    error
+	}
+	cases := map[string]struct {
+		reads   []read
+		wantErr bool
+		polls   int
+	}{
+		"deleted":             {reads: []read{{"old", true, nil}, {"old", true, nil}, {"", false, nil}}, polls: 3},
+		"replaced":            {reads: []read{{"old", true, nil}, {"new", true, nil}}, polls: 2},
+		"already gone":        {reads: []read{{"", false, nil}}, polls: 1},
+		"never deleted":       {reads: []read{{"old", true, nil}}, wantErr: true, polls: 4},
+		"API errors, then ok": {reads: []read{{"", false, errors.New("x")}, {"", false, nil}}, polls: 2},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			n := 0
+			uid := func() (string, bool, error) {
+				r := tc.reads[min(n, len(tc.reads)-1)]
+				n++
+				return r.uid, r.exists, r.err
+			}
+			err := WaitNodeGone("old", uid, 3*time.Second, time.Second, func(time.Duration) {})()
+			if (err != nil) != tc.wantErr || n != tc.polls {
+				t.Fatalf("err = %v after %d polls; want error=%v after %d", err, n, tc.wantErr, tc.polls)
+			}
+		})
+	}
+}

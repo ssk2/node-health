@@ -17,6 +17,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -208,7 +209,25 @@ func runAction(ctx context.Context, d deps) int {
 // runReboot implements `node-monitor host-reboot`: restart a k3d node from
 // a Job on it. See pkg/nodeaction/reboot for the guards.
 func runReboot(d deps) int {
-	if err := reboot.Run(reboot.FromEnv(d.getenv(config.EnvNodeName))); err != nil {
+	node := d.getenv(config.EnvNodeName)
+	o := reboot.FromEnv(node)
+	if old := d.getenv(reboot.EnvWaitNodeUID); old != "" {
+		// A recreate: wait for the controller to delete the Node object.
+		kube, err := d.newKube()
+		if err != nil {
+			fmt.Fprintf(d.stderr, "%s %s: %v\n", name, reboot.Subcommand, err)
+			return 1
+		}
+		uid := func() (string, bool, error) {
+			n, err := kube.Node(context.Background(), node)
+			if apierrors.IsNotFound(err) {
+				return "", false, nil
+			}
+			return n.UID, err == nil, err
+		}
+		o.BeforeReboot = reboot.WaitNodeGone(old, uid, 3*time.Minute, 250*time.Millisecond, time.Sleep)
+	}
+	if err := reboot.Run(o); err != nil {
 		fmt.Fprintf(d.stderr, "%s %s: %v\n", name, reboot.Subcommand, err)
 		writeTermination(d, err.Error())
 		return 1

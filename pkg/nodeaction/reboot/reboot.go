@@ -35,6 +35,11 @@ const (
 	// EnvAllow must be AllowK3d, or nothing is rebooted.
 	EnvAllow = "NODE_HEALTH_ALLOW_REBOOT"
 	AllowK3d = "k3d"
+	// EnvWaitNodeUID makes the command wait, before rebooting, until the
+	// Node object with this UID is gone. A recreate sets it: the controller
+	// deletes the Node, and the restart then registers a fresh one. The
+	// kubelet does not register again by itself, so the order matters.
+	EnvWaitNodeUID = "NODE_HEALTH_REBOOT_WAIT_NODE_UID"
 )
 
 // Paths inside the reboot container.
@@ -64,6 +69,9 @@ type Options struct {
 	VolatileDir     string
 	ContainerMarker string
 
+	// BeforeReboot, if set, runs after the markers are written and before
+	// the kernel is asked. If it fails nothing is rebooted.
+	BeforeReboot func() error
 	// Reboot asks the kernel to restart. It does not return if it works.
 	Reboot func() error
 	// Wait is how long to wait to be killed after Reboot returns.
@@ -121,6 +129,14 @@ func Run(o Options) error {
 	if err := os.WriteFile(onDisk, nil, 0o600); err != nil {
 		return fmt.Errorf("reboot: mark disk: %w", err)
 	}
+	if o.BeforeReboot != nil {
+		if err := o.BeforeReboot(); err != nil {
+			// Leave no trace, so a later run cannot take this for a reboot.
+			os.Remove(onDisk)
+			os.Remove(onTmpfs)
+			return fmt.Errorf("reboot: not rebooting: %w", err)
+		}
+	}
 	if err := o.Reboot(); err != nil {
 		return fmt.Errorf("reboot: %w", err)
 	}
@@ -134,5 +150,26 @@ func FromEnv(nodeName string) Options {
 		ID: os.Getenv(EnvID), NodeName: nodeName, Allow: os.Getenv(EnvAllow),
 		StateDir: StateDir, VolatileDir: VolatileDir, ContainerMarker: ContainerMarker,
 		Reboot: kernelReboot, Wait: 30 * time.Second, Sleep: time.Sleep,
+	}
+}
+
+// WaitNodeGone returns a BeforeReboot that waits until the Node no longer
+// has the given UID: deleted, or replaced. uid reads the Node's current UID
+// and reports false when the Node does not exist.
+func WaitNodeGone(oldUID string, uid func() (string, bool, error), timeout, every time.Duration, sleep func(time.Duration)) func() error {
+	return func() error {
+		for waited := time.Duration(0); ; waited += every {
+			cur, exists, err := uid()
+			if err == nil && (!exists || cur != oldUID) {
+				return nil
+			}
+			if waited >= timeout {
+				if err != nil {
+					return fmt.Errorf("could not read the node: %w", err)
+				}
+				return fmt.Errorf("node object %s was not deleted within %s", oldUID, timeout)
+			}
+			sleep(every)
+		}
 	}
 }
