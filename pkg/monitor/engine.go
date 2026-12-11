@@ -190,6 +190,7 @@ type Engine struct {
 	// machineID and identityKey are those of the last registration.
 	machineID   string
 	identityKey string
+	nodeUID     string
 	ready       atomic.Bool
 
 	queue        []events.Event
@@ -298,6 +299,7 @@ func (e *Engine) doRegister(ctx context.Context, inv *store.Registration) error 
 		"node_uid", reg.NodeUID, "host_serial", reg.HostSerial, "devices", len(reg.Devices))
 	e.machineID = m.ID
 	e.identityKey = key
+	e.nodeUID = reg.NodeUID
 	e.ready.Store(true)
 	e.Metrics.Registrations.Add(1)
 	// Heartbeat straight away, so last_heartbeat is never older than the
@@ -408,7 +410,19 @@ func (e *Engine) checkIdentityLocked(ctx context.Context, now time.Time) {
 		e.o.Log.Warn("inventory has no usable identity", "err", err)
 		return
 	}
-	if key == e.identityKey {
+	// The Node object can be replaced under a running node-monitor (deleted
+	// and registered again by the kubelet) with the hardware unchanged. The
+	// attachment carries the old Node's UID, so the controller would detach
+	// the machine and never see it come back. A read error here is not a
+	// change: the hardware check below still stands.
+	nodeChanged := false
+	if node, err := e.o.Kube.Node(ctx, e.o.NodeName); err != nil {
+		e.o.Log.Warn("could not read the node", "err", err)
+	} else if node.UID != "" && node.UID != e.nodeUID {
+		e.o.Log.Warn("the Node object was replaced; registering again", "old_uid", e.nodeUID, "uid", node.UID)
+		nodeChanged = true
+	}
+	if key == e.identityKey && !nodeChanged {
 		return
 	}
 	if err := e.registerLocked(ctx, &inv); err != nil {
