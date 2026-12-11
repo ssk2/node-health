@@ -190,7 +190,7 @@ Remediation is an **escalation ladder per fault signature**, written as data. Th
 | `drain` | Evicts pods, respecting PDBs, with a deadline; force after deadline for QUARANTINED | No non-DaemonSet pods left |
 | `collect_evidence` | Snapshots logs and diagnostics to GCS before anything destructive | Bundle uploaded, URI on the action row |
 | `reboot` | Soft reboot via a privileged one-shot pod; falls back to CSP hard reset if the node is unreachable | Boot ID changed, node Ready |
-| `recreate` | Deletes the VM so the managed instance group recreates it from the golden image | New node registers, enters UNTESTED |
+| `recreate` | Deletes the VM so the managed instance group recreates it from the golden image. In k3d: deletes the Node object and restarts the node's container, so the kubelet registers a fresh Node | New node registers, enters UNTESTED |
 | `run_preflight` | Creates the preflight Job for the node | Job result recorded |
 | `csp_report` | Opens a CSP case with fault reason and evidence; polls it | Case ID recorded; case reaches a terminal state |
 | `notify` | Sets a needs-human flag shown on the dashboard | Delivered |

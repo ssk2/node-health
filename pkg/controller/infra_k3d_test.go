@@ -18,7 +18,7 @@ import (
 func TestK3dRebootWaitsForTheJob(t *testing.T) {
 	h := newHarness(t)
 	h.cfg.NodeMonitorImage = "registry/node-health:test"
-	k3d := NewK3dInfra(h.kube, h.cfg, nil)
+	k3d := NewK3dInfra(h.kube, h.store, h.cfg, nil)
 	h.newControllerWith(k3d)
 	m := h.healthy("gpu-0")
 
@@ -61,7 +61,7 @@ func TestK3dRebootWaitsForTheJob(t *testing.T) {
 func TestK3dRebootFailure(t *testing.T) {
 	h := newHarness(t)
 	h.cfg.NodeMonitorImage = "registry/node-health:test"
-	h.newControllerWith(NewK3dInfra(h.kube, h.cfg, nil))
+	h.newControllerWith(NewK3dInfra(h.kube, h.store, h.cfg, nil))
 	m := h.healthy("gpu-0")
 	h.inject(m, "xid:79", events.Hard)
 	h.settle()
