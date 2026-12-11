@@ -78,11 +78,12 @@ make dash            # dashboard on http://localhost:8088, in a second terminal
 hack/demo.sh 2       # one scenario at a time
 hack/demo.sh 3
 hack/demo.sh 3b
+hack/demo.sh 5
 hack/demo.sh 4
 hack/demo.sh status  # node states and machines, at any point
 ```
 
-Run 2, 3 and 4 in that order within 15 minutes. The k3d fleet brake allows two machines into repair per 15 minutes, so the two single faults go through and scenario 4 trips it.
+Run them in that order within 15 minutes. The k3d fleet brake allows two machines into repair per 15 minutes, so the single faults go through (scenario 5 reuses the machine from scenario 2) and scenario 4 trips it.
 
 | Scenario | What happens | What it tests |
 | --- | --- | --- |
@@ -90,6 +91,7 @@ Run 2, 3 and 4 in that order within 15 minutes. The k3d fleet brake allows two m
 | **2. Soft fault** | Xid 63 (row remap pending) on one GPU of agent-0: HEALTHY → DEGRADED → REPAIRING (`gpu_reset`) → UNTESTED → HEALTHY. | A recoverable fault drains the node first, gets the cheapest repair, and is re-tested before it is trusted again. |
 | **3. Hard fault, twice** | Xid 79 (GPU fell off the bus) on agent-2: QUARANTINED → REPAIRING (reboot) → UNTESTED → HEALTHY. The same fault again inside the soak period: the reboot budget is spent, so the machine goes to CSP_REPAIR and a case is opened with the mock CSP, which resolves it in about 30 seconds. | The escalation ladder and its retry budgets: a repeat fault climbs to the next rung, not round the same one. The reboot restarts the k3d node for real. |
 | **3b. Hardware swap** | The hardware identity under agent-2 changes, as when a provider replaces a host. The old machine is RETIRED and a new machine goes UNTESTED → HEALTHY on the same node name. | History follows the hardware, not the node name. |
+| **5. Bad memory** | A memory fault is planted on agent-0 and an Xid 63 sends it through a GPU reset. Back in UNTESTED, preflight's memory stressor (a real test in the pod, from the Rust component suite) finds the miscompare: QUARANTINED → CSP_REPAIR with no local repair tried. Once the fault is cleared and the mock CSP resolves the case, the machine is re-tested and returns to HEALTHY. | Preflight runs real stress tests, not only state checks, and a failure no reboot can fix goes straight to the provider. The run's page in the dashboard shows the failing check. |
 | **4. Mass failure** | Xid 79 on three of the four nodes at once. The fleet brake trips: the dashboard shows "Fleet brake is ON" and the remaining machines are held, not repaired. | Automation stops itself when faults look like a bad rollout and not like hardware failing. |
 
 `make k3d-down` deletes the cluster.

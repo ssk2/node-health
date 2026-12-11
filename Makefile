@@ -106,7 +106,7 @@ undeploy:
 demo: k3d-down k3d-up deploy
 	go build -o bin/nhctl ./cmd/nhctl
 	hack/demo.sh 1
-	@echo "Now: make dash (in another terminal), then hack/demo.sh 2, 3, 3b, 4"
+	@echo "Now: make dash (in another terminal), then hack/demo.sh 2, 3, 3b, 5, 4"
 
 ## dash: forward the dashboard to http://localhost:8088
 dash:
