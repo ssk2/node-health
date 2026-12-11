@@ -1,7 +1,7 @@
 {{- if .Values.spannerEmulator.enabled }}
 {{- $c := dict "ctx" . "name" "spanner-emulator" }}
 # k3d only. State is in memory: restarting the pod loses the database, and
-# applying the schema on startup is still to do (docs/PLAN.md).
+# `make deploy` must be run again to apply the schema.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

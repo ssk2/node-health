@@ -13,3 +13,10 @@ controller:
   dryRun: false
 csp:
   provider: mock
+spanner:
+  migrate: true
+nodeMonitor:
+  # Nothing in the fake profile needs host access beyond its own directory.
+  privileged: false
+  # A short dedupe window so an injected fault shows up in seconds.
+  args: ["--dedupe-window=5s"]
