@@ -1,0 +1,100 @@
+{
+	"DCGM GPU Diagnostic" : 
+	{
+		"test_categories" : 
+		[
+			{
+				"category" : "Deployment",
+				"tests" : 
+				[
+					{ "name" : "Denylist", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "NVML Library", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "CUDA Main Library", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "Persistence Mode", "results" : [ { "status" : "Pass" } ] }
+				]
+			},
+			{
+				"category" : "Integration",
+				"tests" : 
+				[
+					{
+						"name" : "PCIe",
+						"results" : 
+						[
+							{ "gpu_id" : "0", "status" : "Pass" },
+							{ "gpu_id" : "1", "status" : "Pass" }
+						]
+					}
+				]
+			},
+			{
+				"category" : "Hardware",
+				"tests" : 
+				[
+					{
+						"name" : "GPU Memory",
+						"results" : 
+						[
+							{ "gpu_id" : "0", "status" : "Pass" },
+							{ "gpu_id" : "1", "status" : "Pass" }
+						]
+					},
+					{
+						"name" : "Diagnostic",
+						"results" : 
+						[
+							{ "gpu_id" : "0", "status" : "Pass" },
+							{ "gpu_id" : "1", "status" : "Skip" }
+						]
+					}
+				]
+			},
+			{
+				"category" : "Stress",
+				"tests" : 
+				[
+					{
+						"name" : "Targeted Stress",
+						"results" : 
+						[
+							{ "gpu_id" : "0", "status" : "Pass" },
+							{ "gpu_id" : "1", "status" : "Skip" }
+						]
+					},
+					{
+						"name" : "Targeted Power",
+						"results" : 
+						[
+							{
+								"gpu_id" : "0",
+								"status" : "Warn",
+								"warnings" : [ "Max power of 412.3 did not reach desired power minimum of 525.0 for GPU 0" ]
+							},
+							{ "gpu_id" : "1", "status" : "Skip" }
+						]
+					},
+					{
+						"name" : "Diagnostic",
+						"results" : 
+						[
+							{ "gpu_id" : "0", "status" : "Pass" },
+							{
+								"gpu_id" : "1",
+								"status" : "Fail",
+								"warnings" : 
+								[
+									{
+										"error_category" : 6,
+										"error_id" : 5,
+										"error_severity" : 6,
+										"warning" : "A double bit ECC error (DCGM_FI_DEV_ECC_DBE_VOL_TOTAL) was detected on GPU 1. Drain the GPU and reset it or reboot the node."
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

@@ -1,7 +1,8 @@
 //! Fault injection, for tests and the k3d demo only.
 //!
 //! A fault corrupts what a real stressor sees (a bit of one core's working
-//! state, one memory word, one byte of the scratch file), so the detection
+//! state, one memory word, one byte of the scratch file, one word of GPU
+//! memory, one element of a GPU's matmul), so the detection
 //! and reporting path runs end to end without broken hardware. It takes two
 //! deliberate steps to turn on: the --inject-fault flag, which --help does
 //! not list, and ALLOW_ENV set to "1" in the environment. Either alone is a
@@ -17,7 +18,8 @@ pub const ALLOW_ENV: &str = "NODE_COMPONENT_PREFLIGHT_ALLOW_FAULT_INJECTION";
 pub enum Kind {
     /// Flip this bit (0..=63) of the data under test.
     BitFlip(u32),
-    /// Make the core run several times slower. cpu_compute only.
+    /// Make the core or GPU run several times slower. cpu_compute,
+    /// gpu_tensor_core and gpu_power_thermal_soak only.
     Slow,
 }
 
@@ -57,13 +59,24 @@ impl Fault {
                     return Err(bad("the device must be *"));
                 }
                 if kind == Kind::Slow {
-                    return Err(bad("slow applies to cpu_compute only"));
+                    return Err(bad("slow does not apply to this check"));
                 }
             }
-            c if checks::is_gpu(c) => {
+            checks::GPU_DCGM_DIAG => {
                 return Err(bad(
-                    "this check is not available, so nothing can be injected",
+                    "gpu_dcgm_diag runs dcgmi, into which nothing can be injected",
                 ))
+            }
+            c if checks::is_gpu(c) => {
+                if gpu_index(device).is_none() {
+                    return Err(bad("the device must be gpu<N>"));
+                }
+                let compute = c == checks::GPU_TENSOR_CORE || c == checks::GPU_POWER_THERMAL_SOAK;
+                if kind == Kind::Slow && !compute {
+                    return Err(bad(
+                        "slow applies to cpu_compute, gpu_tensor_core and gpu_power_thermal_soak only",
+                    ));
+                }
             }
             _ => return Err(bad("unknown check")),
         }
@@ -85,7 +98,16 @@ impl Fault {
 
 /// The N of `cpu<N>`.
 pub fn cpu_index(device: &str) -> Option<usize> {
-    let n = device.strip_prefix("cpu")?;
+    index_after(device, "cpu")
+}
+
+/// The N of `gpu<N>`.
+pub fn gpu_index(device: &str) -> Option<usize> {
+    index_after(device, "gpu")
+}
+
+fn index_after(device: &str, prefix: &str) -> Option<usize> {
+    let n = device.strip_prefix(prefix)?;
     if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -117,6 +139,18 @@ mod tests {
             Fault::parse("memory_pattern:*:bitflip:63").unwrap().kind,
             Kind::BitFlip(63)
         );
+        let f = Fault::parse("gpu_hbm_bandwidth:gpu1:bitflip:9").unwrap();
+        assert_eq!((f.device.as_str(), f.kind), ("gpu1", Kind::BitFlip(9)));
+        for spec in [
+            "gpu_tensor_core:gpu0",
+            "gpu_tensor_core:gpu0:slow",
+            "gpu_power_thermal_soak:gpu7:slow",
+            "gpu_power_thermal_soak:gpu7:bitflip:63",
+            "gpu_nvlink_bandwidth:gpu1",
+        ] {
+            let f = Fault::parse(spec).unwrap();
+            assert_eq!(Fault::parse(&f.spec()).unwrap(), f, "{spec}");
+        }
         let f = Fault::parse("storage_scratch:*:bitflip").unwrap();
         assert_eq!(Fault::parse(&f.spec()).unwrap(), f);
     }
@@ -134,7 +168,12 @@ mod tests {
             "memory_pattern:cpu1",
             "memory_pattern:*:slow",
             "storage_scratch:*:bitflip:1:2",
-            "gpu_hbm_bandwidth:gpu0",
+            "gpu_hbm_bandwidth:*",
+            "gpu_hbm_bandwidth:cpu0",
+            "gpu_hbm_bandwidth:gpu0:slow",
+            "gpu_nvlink_bandwidth:gpu0-gpu1",
+            "gpu_nvlink_bandwidth:gpu0:slow",
+            "gpu_dcgm_diag:gpu0",
             "nonsense:*",
         ] {
             assert!(Fault::parse(bad).is_err(), "{bad}");

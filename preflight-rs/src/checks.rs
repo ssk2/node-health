@@ -1,7 +1,5 @@
 //! The names of the checks and failures. The Go adapter mirrors them.
 
-use crate::schema::{Outcome, Status};
-
 pub const CPU_COMPUTE: &str = "cpu_compute";
 pub const MEMORY_PATTERN: &str = "memory_pattern";
 pub const STORAGE_SCRATCH: &str = "storage_scratch";
@@ -12,11 +10,11 @@ pub const GPU_NVLINK_BANDWIDTH: &str = "gpu_nvlink_bandwidth";
 pub const GPU_POWER_THERMAL_SOAK: &str = "gpu_power_thermal_soak";
 pub const GPU_DCGM_DIAG: &str = "gpu_dcgm_diag";
 
-/// Checks this build runs for real. `--checks host` and the default.
+/// Checks that run anywhere. `--checks host` and the default.
 pub const HOST: [&str; 3] = [CPU_COMPUTE, MEMORY_PATTERN, STORAGE_SCRATCH];
 
-/// Checks named by the design that need CUDA and a GPU. Recognised, and
-/// reported as unavailable. `--checks gpu`.
+/// Checks that need an NVIDIA GPU and its driver (see gpu/). Without them
+/// each reports itself unavailable. `--checks gpu`.
 pub const GPU: [&str; 5] = [
     GPU_HBM_BANDWIDTH,
     GPU_TENSOR_CORE,
@@ -42,7 +40,33 @@ pub mod failure {
     pub const STORAGE_IO_ERROR: &str = "storage_io_error";
     pub const STORAGE_THROUGHPUT_LOW: &str = "storage_throughput_low";
 
-    pub const ALL: [&str; 9] = [
+    /// A GPU returned an error while it was being stressed.
+    pub const GPU_DEVICE_ERROR: &str = "gpu_device_error";
+    pub const GPU_MEMORY_MISCOMPARE: &str = "gpu_memory_miscompare";
+    pub const GPU_MEMORY_BANDWIDTH_LOW: &str = "gpu_memory_bandwidth_low";
+    /// One GPU's matmul digest differs from the reference: silent data
+    /// corruption.
+    pub const GPU_DIGEST_MISMATCH: &str = "gpu_digest_mismatch";
+    /// Every GPU agrees, but not with the embedded known answer.
+    pub const GPU_KNOWN_ANSWER_MISMATCH: &str = "gpu_known_answer_mismatch";
+    /// The GPUs disagree, with no known answer and no majority.
+    pub const GPU_DIGEST_DISAGREEMENT: &str = "gpu_digest_disagreement";
+    /// One GPU's throughput is far below its peers', or below the limit.
+    pub const GPU_COMPUTE_SLOW: &str = "gpu_compute_slow";
+    pub const GPU_THERMAL_THROTTLE: &str = "gpu_thermal_throttle";
+    pub const GPU_POWER_THROTTLE: &str = "gpu_power_throttle";
+    /// A hardware slowdown with neither a thermal nor a power reason given.
+    pub const GPU_CLOCK_THROTTLE: &str = "gpu_clock_throttle";
+    pub const GPU_OVER_TEMPERATURE: &str = "gpu_over_temperature";
+    /// One GPU draws far less power than its peers under the same load.
+    pub const GPU_POWER_LOW: &str = "gpu_power_low";
+    /// A GPU's throughput fell during the soak.
+    pub const GPU_THROUGHPUT_DROP: &str = "gpu_throughput_drop";
+    pub const GPU_P2P_MISCOMPARE: &str = "gpu_p2p_miscompare";
+    pub const GPU_P2P_BANDWIDTH_LOW: &str = "gpu_p2p_bandwidth_low";
+    pub const GPU_DCGM_DIAG_FAILED: &str = "gpu_dcgm_diag_failed";
+
+    pub const ALL: [&str; 25] = [
         CPU_DIGEST_MISMATCH,
         CPU_KNOWN_ANSWER_MISMATCH,
         CPU_DIGEST_DISAGREEMENT,
@@ -52,6 +76,22 @@ pub mod failure {
         STORAGE_MISCOMPARE,
         STORAGE_IO_ERROR,
         STORAGE_THROUGHPUT_LOW,
+        GPU_DEVICE_ERROR,
+        GPU_MEMORY_MISCOMPARE,
+        GPU_MEMORY_BANDWIDTH_LOW,
+        GPU_DIGEST_MISMATCH,
+        GPU_KNOWN_ANSWER_MISMATCH,
+        GPU_DIGEST_DISAGREEMENT,
+        GPU_COMPUTE_SLOW,
+        GPU_THERMAL_THROTTLE,
+        GPU_POWER_THROTTLE,
+        GPU_CLOCK_THROTTLE,
+        GPU_OVER_TEMPERATURE,
+        GPU_POWER_LOW,
+        GPU_THROUGHPUT_DROP,
+        GPU_P2P_MISCOMPARE,
+        GPU_P2P_BANDWIDTH_LOW,
+        GPU_DCGM_DIAG_FAILED,
     ];
 }
 
@@ -69,24 +109,13 @@ pub fn describe(name: &str) -> &'static str {
         CPU_COMPUTE => "integer and floating-point workload on every core; digests must agree and match the known answer",
         MEMORY_PATTERN => "write and verify walking-ones, address and random patterns and their inverses",
         STORAGE_SCRATCH => "write, fsync, read back and compare a file in the scratch directory",
-        GPU_HBM_BANDWIDTH => "per-GPU HBM write/read bandwidth and pattern test (needs CUDA)",
-        GPU_TENSOR_CORE => "per-GPU tensor-core FP8 and BF16 GEMM throughput with checksum (needs CUDA)",
-        GPU_NVLINK_BANDWIDTH => "per-link NVLink peer-to-peer copy bandwidth (needs CUDA)",
-        GPU_POWER_THERMAL_SOAK => "sustained full-power load watching temperature, power and clock throttling (needs CUDA and NVML)",
-        GPU_DCGM_DIAG => "DCGM diagnostic level 3 or 4 (needs dcgmi and the DCGM host engine)",
+        GPU_HBM_BANDWIDTH => "fill most of each GPU's memory with patterns, verify on the GPU, measure bandwidth",
+        GPU_TENSOR_CORE => "integer and floating-point matmul on every GPU; digests must agree and match the known answer",
+        GPU_NVLINK_BANDWIDTH => "verified peer-to-peer copies between every pair of GPUs (needs 2 GPUs)",
+        GPU_POWER_THERMAL_SOAK => "every GPU at full load while temperature, power and throttling are sampled (needs NVML)",
+        GPU_DCGM_DIAG => "dcgmi diag, mapped per GPU (needs dcgmi and a DCGM host engine)",
         _ => "",
     }
-}
-
-/// The result of asking for a GPU check: recognised, not runnable here.
-pub fn unavailable(name: &str) -> Outcome {
-    Outcome::stopped(
-        Status::Unavailable,
-        format!(
-            "{name} is not available in this build: it needs CUDA and an NVIDIA GPU \
-             (see preflight-rs/README.md for how it is to be implemented)"
-        ),
-    )
 }
 
 #[cfg(test)]
@@ -110,16 +139,6 @@ mod tests {
                 valid_failure_name(c),
                 "{c} must be usable in a failure name"
             );
-        }
-    }
-
-    #[test]
-    fn gpu_checks_are_unavailable_with_no_results() {
-        for c in GPU {
-            let o = unavailable(c);
-            assert_eq!(o.status, Status::Unavailable);
-            assert!(o.results.is_empty());
-            assert!(o.message.contains("not available in this build"));
         }
     }
 }

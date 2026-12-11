@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use node_component_preflight::cli::{self, Command};
 use node_component_preflight::fault::ALLOW_ENV;
+use node_component_preflight::gpu::{cuda::Cuda, dcgm, workload};
 use node_component_preflight::prng::hex;
 use node_component_preflight::schema::{Status, TOOL};
 use node_component_preflight::{checks, cpu, run, VERSION};
@@ -30,13 +31,34 @@ fn main() -> ExitCode {
             for name in checks::HOST {
                 println!("{name}\tavailable\t{}", checks::describe(name));
             }
+            // Whether a GPU check can run is a property of this machine.
+            let gpus = Cuda::open().map_or(0, |c| {
+                use node_component_preflight::gpu::Backend;
+                c.devices().len()
+            });
             for name in checks::GPU {
-                println!("{name}\tunavailable\t{}", checks::describe(name));
+                let can_run = match name {
+                    checks::GPU_DCGM_DIAG => {
+                        dcgm::find(std::path::Path::new(dcgm::DEFAULT_PROGRAM)).is_some()
+                    }
+                    checks::GPU_NVLINK_BANDWIDTH => gpus >= 2,
+                    _ => gpus >= 1,
+                };
+                let state = if can_run { "available" } else { "unavailable" };
+                println!("{name}\t{state}\t{}", checks::describe(name));
             }
             return ExitCode::SUCCESS;
         }
         Ok(Command::CpuDigest { seed, iterations }) => {
             println!("{}", hex(cpu::digest(seed, iterations)));
+            return ExitCode::SUCCESS;
+        }
+        Ok(Command::GpuDigest { seed, n, rounds }) => {
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            println!(
+                "{}",
+                hex(workload::reference_cycle(n, rounds, seed, threads))
+            );
             return ExitCode::SUCCESS;
         }
         Err(e) => {

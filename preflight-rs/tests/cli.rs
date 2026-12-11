@@ -74,6 +74,7 @@ fn help_version_and_list_exit_zero() {
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert_eq!(text.lines().count(), 8);
     assert!(text.contains("gpu_tensor_core\tunavailable"));
+    assert!(text.contains("gpu_dcgm_diag\tunavailable"));
 }
 
 #[test]
@@ -92,11 +93,64 @@ fn a_gpu_check_is_unavailable_but_the_run_exits_zero() {
     assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     let r = report(&out);
     assert_eq!(r.checks.len(), 6);
+    // The tests run where there is no NVIDIA driver and no dcgmi.
     for c in &r.checks[..5] {
         assert_eq!(c.status, Status::Unavailable, "{}", c.name);
-        assert!(c.message.contains("not available in this build"));
+        assert!(
+            c.message
+                .starts_with(&format!("{} is not available: ", c.name)),
+            "{}",
+            c.message
+        );
     }
+    if cfg!(target_env = "musl") {
+        assert!(r.checks[0].message.contains("static build"));
+    }
+    assert!(r.checks[4].message.contains("dcgmi"));
     assert_eq!(r.checks[5].status, Status::Completed);
+    assert!(r.results.iter().all(|x| x.check == "memory_pattern"));
+}
+
+#[test]
+fn a_gpu_injection_is_accepted_and_recorded_even_with_no_gpu() {
+    let args = [
+        "--checks",
+        "gpu_tensor_core",
+        "--inject-fault",
+        "gpu_tensor_core:gpu0:slow",
+    ];
+    let out = run(&args, true);
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let r = report(&out);
+    assert!(r.injected);
+    assert_eq!(r.injections, ["gpu_tensor_core:gpu0:slow"]);
+    assert_eq!(r.checks[0].status, Status::Unavailable);
+
+    let out = run(
+        &["--checks", "gpu", "--inject-fault", "gpu_dcgm_diag:gpu0"],
+        true,
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn the_gpu_digest_command_prints_the_known_answer() {
+    let out = run(
+        &[
+            "--gpu-digest",
+            "--gpu-matrix-size",
+            "64",
+            "--gpu-rounds",
+            "4",
+        ],
+        false,
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "e33a46bc3b40ff6b"
+    );
 }
 
 #[test]

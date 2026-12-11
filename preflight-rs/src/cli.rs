@@ -1,4 +1,4 @@
-//! Command line. Hand-rolled: a dozen flags do not need a dependency.
+//! Command line. Hand-rolled: a few dozen flags do not need a dependency.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -6,6 +6,7 @@ use std::time::Duration;
 use crate::checks;
 use crate::cpu;
 use crate::fault::{Fault, ALLOW_ENV};
+use crate::gpu::{self, dcgm, hbm, nvlink, tensor, workload};
 use crate::memory;
 use crate::storage;
 
@@ -22,8 +23,12 @@ Usage: node-component-preflight [flags]
 Checks:
   --checks LIST           comma-separated check names or groups (default: host)
                             host  cpu_compute, memory_pattern, storage_scratch
-                            gpu   the GPU stressors; recognised, but reported
-                                  as unavailable in this build
+                            gpu   gpu_hbm_bandwidth, gpu_tensor_core,
+                                  gpu_nvlink_bandwidth, gpu_power_thermal_soak,
+                                  gpu_dcgm_diag. Each is reported unavailable
+                                  where it cannot run: no NVIDIA driver or GPU
+                                  (or the static build, which cannot load the
+                                  driver), one GPU for nvlink, no dcgmi.
                             all   host and gpu
   --list-checks           print every check name and exit
 
@@ -53,11 +58,46 @@ storage_scratch:
   --storage-min-mbps F    fail below this write throughput in MB/s, fsync
                           included (default: off)
 
+GPU checks (every GPU the driver lists is tested, as gpu<N>):
+  --gpu-memory-fraction F gpu_hbm_bandwidth: share of each GPU's free memory
+                          to fill and verify, 0 < F <= 1 (default: 0.9)
+  --gpu-memory-min-gbps F fail a GPU below this copy bandwidth in GB/s
+                          (default: off)
+  --gpu-matrix-size N     gpu_tensor_core: the matrices are N x N
+                          (default: 1024)
+  --gpu-rounds N          gpu_tensor_core: matmul rounds per cycle (default:
+                          64). Only the default seed has embedded known
+                          answers, for 1024 x 64, 4096 x 4 and 64 x 4; other
+                          runs compare GPUs with each other and each GPU's
+                          cycles with its first.
+  --gpu-cycles N          gpu_tensor_core: cycles to run (default: 8)
+  --gpu-slow-fraction F   a GPU (or a pair of GPUs) below F x its peers'
+                          median fails as slow; also the soak's limit for
+                          power against peers and for throughput at the end
+                          against the start, 0 < F < 1 (default: 0.5)
+  --gpu-min-rate F        gpu_tensor_core: fail a GPU below this many rounds
+                          per second (default: off)
+  --gpu-soak-time DUR     gpu_power_thermal_soak: how long to hold the load
+                          (default and at most: the time budget less a tenth)
+  --gpu-soak-matrix-size N  the soak's matrices (default: 4096, which keeps
+                          an H100 near its power limit)
+  --gpu-soak-rounds N     the soak's rounds per cycle (default: 4)
+  --gpu-max-temp C        the soak fails a GPU that reaches this temperature
+                          (default: the GPU's own slowdown temperature)
+  --gpu-nvlink-bytes SIZE gpu_nvlink_bandwidth: bytes per copy (default: 1G)
+  --gpu-nvlink-min-gbps F fail a pair below this bandwidth (default: off)
+  --dcgm-level N          gpu_dcgm_diag: the dcgmi diag -r level, 1 to 4
+                          (default: 2)
+  --dcgm-host HOST        the DCGM host engine, as dcgmi --host takes it
+  --dcgmi PATH            the dcgmi to run (default: dcgmi on PATH)
+
 Output:
   --pretty                indent the JSON
   --cpu-digest            print the cpu_compute digest for --seed and
                           --cpu-iterations and exit (to regenerate the
                           embedded known answers)
+  --gpu-digest            the same for the GPU matmul, computed on the CPU,
+                          for --seed, --gpu-matrix-size and --gpu-rounds
   --version               print the version and exit
   --help                  print this help and exit
 
@@ -83,6 +123,24 @@ pub struct Config {
     pub scratch_dir: PathBuf,
     pub storage_bytes: u64,
     pub storage_min_mbps: Option<f64>,
+    pub gpu_memory_fraction: f64,
+    pub gpu_memory_min_gbps: Option<f64>,
+    pub gpu_matrix_size: u32,
+    pub gpu_rounds: u64,
+    pub gpu_cycles: u64,
+    pub gpu_slow_fraction: f64,
+    pub gpu_min_rate: Option<f64>,
+    /// None means the time budget less a tenth.
+    pub gpu_soak_time: Option<Duration>,
+    pub gpu_soak_matrix_size: u32,
+    pub gpu_soak_rounds: u64,
+    /// None means the GPU's own slowdown temperature.
+    pub gpu_max_temp_c: Option<f64>,
+    pub gpu_nvlink_bytes: u64,
+    pub gpu_nvlink_min_gbps: Option<f64>,
+    pub dcgm_level: u32,
+    pub dcgm_host: Option<String>,
+    pub dcgmi: PathBuf,
     pub pretty: bool,
     pub faults: Vec<Fault>,
 }
@@ -101,6 +159,22 @@ impl Default for Config {
             scratch_dir: std::env::temp_dir(),
             storage_bytes: storage::DEFAULT_BYTES,
             storage_min_mbps: None,
+            gpu_memory_fraction: hbm::DEFAULT_FRACTION,
+            gpu_memory_min_gbps: None,
+            gpu_matrix_size: workload::DEFAULT_N,
+            gpu_rounds: workload::DEFAULT_ROUNDS,
+            gpu_cycles: tensor::DEFAULT_CYCLES,
+            gpu_slow_fraction: gpu::DEFAULT_SLOW_FRACTION,
+            gpu_min_rate: None,
+            gpu_soak_time: None,
+            gpu_soak_matrix_size: workload::SOAK_N,
+            gpu_soak_rounds: workload::SOAK_ROUNDS,
+            gpu_max_temp_c: None,
+            gpu_nvlink_bytes: nvlink::DEFAULT_BYTES,
+            gpu_nvlink_min_gbps: None,
+            dcgm_level: dcgm::DEFAULT_LEVEL,
+            dcgm_host: None,
+            dcgmi: PathBuf::from(dcgm::DEFAULT_PROGRAM),
             pretty: false,
             faults: Vec::new(),
         }
@@ -113,7 +187,16 @@ pub enum Command {
     Help,
     Version,
     ListChecks,
-    CpuDigest { seed: u64, iterations: u64 },
+    CpuDigest {
+        seed: u64,
+        iterations: u64,
+    },
+    /// With --gpu-matrix-size and --gpu-rounds.
+    GpuDigest {
+        seed: u64,
+        n: u32,
+        rounds: u64,
+    },
 }
 
 /// Parses "500ms", "30s", "2m", "1h" or a bare number of seconds.
@@ -206,6 +289,7 @@ where
 {
     let mut cfg = Config::default();
     let mut cpu_digest = false;
+    let mut gpu_digest = false;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let (flag, inline) = match arg.split_once('=') {
@@ -216,7 +300,13 @@ where
         // Flags that take no value.
         let switch = matches!(
             flag,
-            "--help" | "-h" | "--version" | "--list-checks" | "--pretty" | "--cpu-digest"
+            "--help"
+                | "-h"
+                | "--version"
+                | "--list-checks"
+                | "--pretty"
+                | "--cpu-digest"
+                | "--gpu-digest"
         );
         if switch {
             if inline.is_some() {
@@ -227,6 +317,7 @@ where
                 "--version" => return Ok(Command::Version),
                 "--list-checks" => return Ok(Command::ListChecks),
                 "--pretty" => cfg.pretty = true,
+                "--gpu-digest" => gpu_digest = true,
                 _ => cpu_digest = true,
             }
             continue;
@@ -244,6 +335,22 @@ where
                 | "--scratch-dir"
                 | "--storage-bytes"
                 | "--storage-min-mbps"
+                | "--gpu-memory-fraction"
+                | "--gpu-memory-min-gbps"
+                | "--gpu-matrix-size"
+                | "--gpu-rounds"
+                | "--gpu-cycles"
+                | "--gpu-slow-fraction"
+                | "--gpu-min-rate"
+                | "--gpu-soak-time"
+                | "--gpu-soak-matrix-size"
+                | "--gpu-soak-rounds"
+                | "--gpu-max-temp"
+                | "--gpu-nvlink-bytes"
+                | "--gpu-nvlink-min-gbps"
+                | "--dcgm-level"
+                | "--dcgm-host"
+                | "--dcgmi"
                 | "--inject-fault"
         );
         if !known {
@@ -280,6 +387,71 @@ where
             "--scratch-dir" => cfg.scratch_dir = PathBuf::from(v),
             "--storage-bytes" => cfg.storage_bytes = parse_size(&v)?,
             "--storage-min-mbps" => cfg.storage_min_mbps = positive_rate(flag, &v)?,
+            "--gpu-memory-fraction" => {
+                cfg.gpu_memory_fraction = number(flag, &v)?;
+                if !(cfg.gpu_memory_fraction > 0.0 && cfg.gpu_memory_fraction <= 1.0) {
+                    return Err("--gpu-memory-fraction must be more than 0 and at most 1".into());
+                }
+            }
+            "--gpu-memory-min-gbps" => cfg.gpu_memory_min_gbps = positive_rate(flag, &v)?,
+            "--gpu-matrix-size" | "--gpu-soak-matrix-size" => {
+                let n: u32 = number(flag, &v)?;
+                if n == 0 || n > workload::MAX_N {
+                    return Err(format!("{flag} must be between 1 and {}", workload::MAX_N));
+                }
+                if flag == "--gpu-matrix-size" {
+                    cfg.gpu_matrix_size = n;
+                } else {
+                    cfg.gpu_soak_matrix_size = n;
+                }
+            }
+            "--gpu-rounds" | "--gpu-soak-rounds" => {
+                let rounds: u64 = number(flag, &v)?;
+                if rounds == 0 {
+                    return Err(format!("{flag} must be at least 1"));
+                }
+                if flag == "--gpu-rounds" {
+                    cfg.gpu_rounds = rounds;
+                } else {
+                    cfg.gpu_soak_rounds = rounds;
+                }
+            }
+            "--gpu-cycles" => {
+                cfg.gpu_cycles = number(flag, &v)?;
+                if cfg.gpu_cycles == 0 {
+                    return Err("--gpu-cycles must be at least 1".into());
+                }
+            }
+            "--gpu-slow-fraction" => {
+                cfg.gpu_slow_fraction = number(flag, &v)?;
+                if !(cfg.gpu_slow_fraction > 0.0 && cfg.gpu_slow_fraction < 1.0) {
+                    return Err("--gpu-slow-fraction must be between 0 and 1".into());
+                }
+            }
+            "--gpu-min-rate" => cfg.gpu_min_rate = positive_rate(flag, &v)?,
+            "--gpu-soak-time" => {
+                let d = parse_duration(&v)?;
+                if d.is_zero() {
+                    return Err("--gpu-soak-time must be more than zero".into());
+                }
+                cfg.gpu_soak_time = Some(d);
+            }
+            "--gpu-max-temp" => cfg.gpu_max_temp_c = positive_rate(flag, &v)?,
+            "--gpu-nvlink-bytes" => {
+                cfg.gpu_nvlink_bytes = parse_size(&v)?;
+                if cfg.gpu_nvlink_bytes < 8 {
+                    return Err("--gpu-nvlink-bytes must be at least 8".into());
+                }
+            }
+            "--gpu-nvlink-min-gbps" => cfg.gpu_nvlink_min_gbps = positive_rate(flag, &v)?,
+            "--dcgm-level" => {
+                cfg.dcgm_level = number(flag, &v)?;
+                if !(1..=dcgm::MAX_LEVEL).contains(&cfg.dcgm_level) {
+                    return Err(format!("--dcgm-level must be 1 to {}", dcgm::MAX_LEVEL));
+                }
+            }
+            "--dcgm-host" => cfg.dcgm_host = Some(v),
+            "--dcgmi" => cfg.dcgmi = PathBuf::from(v),
             _ => cfg.faults.push(Fault::parse(&v)?),
         }
     }
@@ -287,6 +459,13 @@ where
         return Ok(Command::CpuDigest {
             seed: cfg.seed,
             iterations: cfg.cpu_iterations,
+        });
+    }
+    if gpu_digest {
+        return Ok(Command::GpuDigest {
+            seed: cfg.seed,
+            n: cfg.gpu_matrix_size,
+            rounds: cfg.gpu_rounds,
         });
     }
     if !cfg.faults.is_empty() && !allow_injection {
@@ -355,6 +534,40 @@ mod tests {
     }
 
     #[test]
+    fn every_gpu_flag() {
+        let c = run(
+            "--checks gpu --gpu-memory-fraction 0.5 --gpu-memory-min-gbps=300 --gpu-matrix-size 64 \
+             --gpu-rounds 4 --gpu-cycles=2 --gpu-slow-fraction 0.25 --gpu-min-rate 10 \
+             --gpu-soak-time 90s --gpu-soak-matrix-size 2048 --gpu-soak-rounds=8 --gpu-max-temp=80 --gpu-nvlink-bytes 256M \
+             --gpu-nvlink-min-gbps 20 --dcgm-level 3 --dcgm-host engine:5555 --dcgmi /opt/dcgmi",
+        );
+        assert_eq!(c.checks, checks::GPU);
+        assert_eq!(c.gpu_memory_fraction, 0.5);
+        assert_eq!(c.gpu_memory_min_gbps, Some(300.0));
+        assert_eq!((c.gpu_matrix_size, c.gpu_rounds, c.gpu_cycles), (64, 4, 2));
+        assert_eq!(c.gpu_slow_fraction, 0.25);
+        assert_eq!(c.gpu_min_rate, Some(10.0));
+        assert_eq!(c.gpu_soak_time, Some(Duration::from_secs(90)));
+        assert_eq!((c.gpu_soak_matrix_size, c.gpu_soak_rounds), (2048, 8));
+        assert_eq!(c.gpu_max_temp_c, Some(80.0));
+        assert_eq!(c.gpu_nvlink_bytes, 256 << 20);
+        assert_eq!(c.gpu_nvlink_min_gbps, Some(20.0));
+        assert_eq!(c.dcgm_level, 3);
+        assert_eq!(c.dcgm_host.as_deref(), Some("engine:5555"));
+        assert_eq!(c.dcgmi, PathBuf::from("/opt/dcgmi"));
+
+        let d = run("");
+        assert_eq!(d.gpu_memory_fraction, 0.9);
+        assert_eq!(
+            (d.gpu_matrix_size, d.gpu_rounds, d.gpu_cycles),
+            (1024, 64, 8)
+        );
+        assert_eq!((d.gpu_soak_time, d.gpu_max_temp_c), (None, None));
+        assert_eq!((d.gpu_soak_matrix_size, d.gpu_soak_rounds), (4096, 4));
+        assert_eq!((d.gpu_nvlink_bytes, d.dcgm_level), (1 << 30, 2));
+    }
+
+    #[test]
     fn check_groups_expand_without_duplicates() {
         assert_eq!(run("--checks all").checks.len(), 8);
         assert_eq!(run("--checks host,cpu_compute,all").checks.len(), 8);
@@ -377,6 +590,17 @@ mod tests {
                 iterations: 7
             })
         );
+        assert_eq!(
+            parse(
+                args("--gpu-digest --seed 5 --gpu-matrix-size 32 --gpu-rounds 2"),
+                false
+            ),
+            Ok(Command::GpuDigest {
+                seed: 5,
+                n: 32,
+                rounds: 2
+            })
+        );
     }
 
     #[test]
@@ -397,6 +621,21 @@ mod tests {
             "--memory-min-gbps -1",
             "--storage-bytes 99999999999T",
             "--pretty=yes",
+            "--gpu-memory-fraction 0",
+            "--gpu-memory-fraction 1.5",
+            "--gpu-matrix-size 0",
+            "--gpu-matrix-size 100000",
+            "--gpu-rounds 0",
+            "--gpu-cycles 0",
+            "--gpu-slow-fraction 1",
+            "--gpu-soak-time 0",
+            "--gpu-soak-matrix-size 0",
+            "--gpu-soak-rounds 0",
+            "--gpu-max-temp hot",
+            "--gpu-nvlink-bytes 4",
+            "--dcgm-level 0",
+            "--dcgm-level 5",
+            "--gpu-digest=1",
         ] {
             assert!(parse(args(bad), true).is_err(), "{bad}");
         }
@@ -473,8 +712,25 @@ mod tests {
             "--scratch-dir",
             "--storage-bytes",
             "--storage-min-mbps",
+            "--gpu-memory-fraction",
+            "--gpu-memory-min-gbps",
+            "--gpu-matrix-size",
+            "--gpu-rounds",
+            "--gpu-cycles",
+            "--gpu-slow-fraction",
+            "--gpu-min-rate",
+            "--gpu-soak-time",
+            "--gpu-soak-matrix-size",
+            "--gpu-soak-rounds",
+            "--gpu-max-temp",
+            "--gpu-nvlink-bytes",
+            "--gpu-nvlink-min-gbps",
+            "--dcgm-level",
+            "--dcgm-host",
+            "--dcgmi",
             "--pretty",
             "--cpu-digest",
+            "--gpu-digest",
             "--version",
             "--help",
         ] {
