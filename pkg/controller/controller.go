@@ -375,8 +375,17 @@ func (c *Controller) brakeView(ctx context.Context, profileName string, pol *pol
 	}
 	since := c.Clock.Now().Add(-window)
 	for _, m := range machines {
+		// The pool is the machines on a node now. A machine detached by a
+		// scale-down keeps its row for good, and counting it would let a
+		// shrunken pool lose far more than its share.
 		if m.State != fsm.Retired {
-			v.PoolSize++
+			attached, err := c.attached(ctx, m)
+			if err != nil {
+				return nil, err
+			}
+			if attached {
+				v.PoolSize++
+			}
 		}
 		trs, err := c.Store.ListTransitions(ctx, m.ID, 0)
 		if err != nil {
@@ -389,6 +398,21 @@ func (c *Controller) brakeView(ctx context.Context, profileName string, pol *pol
 	v.Allowed = fb.Allowed(v.PoolSize)
 	c.brakeViews[profileName] = v
 	return v, nil
+}
+
+// attached reports whether a node is currently attached to this machine.
+func (c *Controller) attached(ctx context.Context, m store.Machine) (bool, error) {
+	if m.NodeName == "" {
+		return false, nil
+	}
+	att, err := c.Store.GetAttachment(ctx, m.NodeName)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return att.MachineID == m.ID, nil
 }
 
 // move applies a transition decision. Moves into QUARANTINED and REPAIRING
