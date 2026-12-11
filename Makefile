@@ -62,7 +62,8 @@ image-push: image
 
 ## render: print the manifests the k3d install applies
 render:
-	@$(HELM) template node-health $(CHART_REF) --namespace $(NAMESPACE) -f $(CHART_REF)/values-k3d.yaml
+	@$(HELM) template node-health $(CHART_REF) --namespace $(NAMESPACE) -f $(CHART_REF)/values-k3d.yaml \
+		--set image.registry=$(CLUSTER)-registry:5000 --set image.name=$(IMAGE) --set image.tag=$(TAG)
 
 ## deploy: install or update the stack in the k3d cluster
 deploy: image-push

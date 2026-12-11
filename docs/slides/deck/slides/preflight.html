@@ -1,0 +1,21 @@
+<section id="preflight">
+<p class="eyebrow">What we test for · preflight</p>
+<h2>A ten-minute gate before any work lands</h2>
+<div style="display:grid;grid-template-columns:2.1fr 1fr;gap:56px;">
+<table class="t">
+<tr><th>Check</th><th>Catches</th></tr>
+<tr><td class="k">inventory</td><td>Missing GPUs or NICs, wrong versions, ECC off</td></tr>
+<tr><td class="k">dcgm diag r2</td><td>PCIe, memory, compute and NVLink faults</td></tr>
+<tr><td class="k">ecc counters</td><td>Pending remaps, remap failure, volatile DBE</td></tr>
+<tr><td class="k">matmul checksum</td><td>Silent data corruption, bit-exact per GPU</td></tr>
+<tr><td class="k">nccl all-reduce</td><td>NVLink or NVSwitch bandwidth loss</td></tr>
+<tr><td class="k">gpu to nic bw</td><td>GPUDirect RDMA path and NIC health</td></tr>
+</table>
+<div style="display:flex;flex-direction:column;gap:32px;">
+<div class="bar"><h3>Always runs</h3><p>On every entry to UNTESTED: new node, any repair, CSP return.</p></div>
+<div class="bar"><h3>Relative thresholds</h3><p>Bandwidth is judged against a fleet baseline per profile, so it survives driver upgrades.</p></div>
+<div class="bar"><h3>Periodic too</h3><p>Idle healthy nodes re-run it at most daily to catch silent decay.</p></div>
+</div>
+</div>
+<aside>Nodes register with an untested NoSchedule taint from the node pool, so the scheduler never sees them clean. The controller creates a preflight Job pinned to the node; on pass it removes the taint and labels HEALTHY, on fail the failing check becomes a preflight event and goes through normal policy. Always-on is an assumption: preflight time is GPU time, so this will likely become tunable per trigger once we have data on what a short suite misses. Stretch: component suite with HBM bandwidth, FP8/BF16 throughput, per-link NVLink, thermal soak, DCGM level 3 or 4.</aside>
+</section>

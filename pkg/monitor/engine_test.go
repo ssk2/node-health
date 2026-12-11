@@ -956,3 +956,33 @@ func TestRunRestartsFailedDetectorsAndSkipsStubs(t *testing.T) {
 		t.Errorf("events = %+v, want the one signal, given a time by the engine", evs)
 	}
 }
+
+// The Node object is deleted and registered again while node-monitor keeps
+// running on the same hardware: the attachment must follow the new Node.
+func TestNodeReplacedRegistersAgain(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, nil)
+	id := h.register()
+
+	h.kube.SetNode(testNodeName, "node-uid-2", map[string]string{ZoneLabel: "k3d-zone-a"})
+	h.step(DefaultIdentityInterval)
+	if got := h.eng.MachineID(); got != id {
+		t.Fatalf("machine = %s, want the same machine %s: the hardware did not change", got, id)
+	}
+	if n := h.eng.Metrics.Registrations.Load(); n != 2 {
+		t.Fatalf("registrations = %d, want 2", n)
+	}
+	att, err := h.mem.GetAttachment(ctx, testNodeName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if att.MachineID != id || att.NodeUID != "node-uid-2" {
+		t.Errorf("attachment = %+v, want machine %s under node-uid-2", att, id)
+	}
+
+	// Nothing changed since: no further registration.
+	h.step(DefaultIdentityInterval)
+	if n := h.eng.Metrics.Registrations.Load(); n != 2 {
+		t.Errorf("registrations = %d after a quiet interval, want 2", n)
+	}
+}
