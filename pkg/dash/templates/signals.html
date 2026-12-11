@@ -1,0 +1,70 @@
+{{define "content"}}
+{{if .Err}}{{template "error" .Err}}{{else}}{{with .Data}}
+{{$w := .Window}}
+<h1>Signals <span class="muted">{{.Events}} {{if eq .Events 1}}event{{else}}events{{end}} in the last {{$w.Key}}</span></h1>
+<p class="windows" role="group" aria-label="Time window">
+  {{range .Windows}}<a href="/signals?window={{.Key}}"{{if eq .Key $w.Key}} class="active" aria-current="true"{{end}}>{{.Key}}</a>{{end}}
+</p>
+
+<h2>Top signatures</h2>
+{{if .Top}}
+<table class="grid">
+  <thead><tr><th>Signature</th><th class="num">Events</th><th class="barcol"><span class="sr">Share</span></th><th class="num">Raw signals</th><th class="num">Machines</th><th class="num">Last seen</th></tr></thead>
+  <tbody>
+  {{range .Top}}
+  <tr>
+    <td class="mono strong">{{.Signature}}</td>
+    <td class="num">{{.Events}}</td>
+    <td class="barcol"><div class="bar" style="width: {{.Percent}}%"></div></td>
+    <td class="num">{{.RawSignals}}</td>
+    <td class="num">{{.Machines}}</td>
+    <td class="num">{{.LastAgo}} ago</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">No health events in the last {{$w.Key}}.</p>
+{{end}}
+
+<h2>Events by signature over time <span class="muted">oldest on the left, now on the right</span></h2>
+{{if .Heat}}
+<table class="heat">
+  <thead><tr>
+    <th></th>
+    {{range .Columns}}<th>{{if .}}{{.}}{{end}}</th>{{end}}
+  </tr></thead>
+  <tbody>
+  {{range .Heat}}
+  <tr>
+    <th scope="row" class="mono">{{.Signature}}</th>
+    {{range .Cells}}<td class="heat-{{.Level}}" title="{{.Title}}">{{if .Count}}{{.Count}}{{end}}</td>{{end}}
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+<p class="legend">Column labels say how long ago each column starts. Fewer
+  <span class="swatch heat-1"></span><span class="swatch heat-2"></span><span class="swatch heat-3"></span><span class="swatch heat-4"></span>
+  more events.</p>
+{{else}}
+<p class="empty">Nothing to plot.</p>
+{{end}}
+
+<h2>GPU slot hot spots <span class="muted">events by GPU index across the fleet</span></h2>
+<p class="note">A slot that fails on several hosts points at a board or cooling problem, not one bad GPU.</p>
+<table class="grid hotspots">
+  <thead><tr><th>Slot</th><th class="num">Events</th><th class="barcol"><span class="sr">Share</span></th><th class="num">Hosts</th><th></th></tr></thead>
+  <tbody>
+  {{range .HotSpots}}
+  <tr{{if .Hot}} class="hot"{{end}}>
+    <td class="mono strong">{{.Device}}</td>
+    <td class="num{{if not .Events}} zero{{end}}">{{.Events}}</td>
+    <td class="barcol"><div class="bar" style="width: {{.Percent}}%"></div></td>
+    <td class="num{{if not .Machines}} zero{{end}}">{{.Machines}}</td>
+    <td>{{if .Hot}}<span class="flag flag-slo">hot spot: {{.Machines}} hosts</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}{{end}}
+{{end}}
