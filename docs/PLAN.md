@@ -58,16 +58,16 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 
 ### GCP (integration)
 
-- [ ] GCP project and billing; enable Compute, GKE, Spanner, Cloud Storage, Artifact Registry and IAP APIs
+- [x] GCP project and billing; enable Compute, GKE, Spanner, Cloud Storage, Artifact Registry and IAP APIs
 - [ ] GPU quota for `a3-highgpu-1g` (Spot or flex-start) in one region; L4 quota as fallback
-- [ ] GKE Standard cluster with a CPU node pool for the controller, dashboard and CSP mock
+- [x] GKE Standard cluster with a CPU node pool for the controller, dashboard and CSP mock
 - [ ] GPU node pool: managed driver install, `untested` taint, profile label
 - [ ] Disable GKE node auto-repair on the GPU pool (`--no-enable-autorepair`); leave it on for the CPU pool
 - [ ] DCGM host engine DaemonSet on GPU nodes
-- [ ] Spanner regional instance (100 PU), database, schema applied
-- [ ] GCS bucket for evidence bundles
-- [ ] Workload Identity service accounts: node-monitor (Spanner write), controller (Spanner read-write, GCS write), dashboard (Spanner read)
-- [ ] Artifact Registry repo; build and push images
+- [ ] Spanner regional instance (100 PU), database, schema applied (instance and empty database exist; schema not applied yet)
+- [x] GCS bucket for evidence bundles
+- [x] Workload Identity service accounts: node-monitor (Spanner write), controller (Spanner read-write, GCS write), dashboard (Spanner read)
+- [ ] Artifact Registry repo; build and push images (repo exists; no images pushed yet)
 - [ ] Helm install with the real NVIDIA profile and controller in dry-run mode
 - [ ] IAP in front of the dashboard
 - [ ] Optional: Managed Service for Prometheus
