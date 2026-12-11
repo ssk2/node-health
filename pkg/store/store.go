@@ -279,6 +279,11 @@ type ControllerWriter interface {
 	// ErrNotAttached and changes nothing. Without this a slow detach would
 	// orphan a machine that had just come back.
 	DetachNode(ctx context.Context, machineID, nodeUID string) error
+	// InsertRepairAction records an action that comes with no state change,
+	// such as a notify for a machine that stays where it is. The machine
+	// must exist (ErrNotFound). Inserting an action ID the machine already
+	// has changes nothing and is not an error, so a retry is safe.
+	InsertRepairAction(ctx context.Context, a RepairAction) error
 	// UpdateRepairAction writes an action's progress: status, finish time,
 	// soak, evidence URI and error.
 	UpdateRepairAction(ctx context.Context, a RepairAction) error
