@@ -249,7 +249,16 @@ tr.row-transition td { background: #f4f5f7; }
 
 .barcol { width: 30%; min-width: 8rem; }
 .bar { height: 1.1rem; border-radius: 0 4px 4px 0; background: var(--heat-3); }
-.hotspots tr.hot .bar { background: var(--red); }
+
+table.gpugrid { border-collapse: separate; border-spacing: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem; }
+.gpugrid th[scope="row"] { text-align: right; padding-right: 0.8rem; font-weight: 700; white-space: nowrap; }
+.gpugrid thead th { font-size: 0.8rem; font-weight: 600; color: var(--ink-2); text-align: center; }
+.gpugrid td.gpu, .gpugrid td.gpu-none { width: 2.6rem; height: 2.6rem; text-align: center; font-weight: 700; font-size: 0.9rem; border-radius: 5px; font-variant-numeric: tabular-nums; }
+.gpugrid td.num { padding-left: 0.8rem; font-variant-numeric: tabular-nums; }
+.gpugrid tfoot th, .gpugrid tfoot td { font-size: 0.8rem; font-weight: 600; color: var(--ink-2); text-align: center; padding-top: 0.3rem; }
+.gpugrid tfoot th { text-align: right; }
+.gpugrid .hotcol { color: var(--red); font-weight: 800; }
+.gpugrid .zero { color: var(--ink-3, #9aa3af); }
 
 table.heat { border-collapse: separate; border-spacing: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem; width: 100%; table-layout: fixed; }
 .heat th[scope="row"] { text-align: right; padding-right: 0.7rem; font-weight: 700; width: 22rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
