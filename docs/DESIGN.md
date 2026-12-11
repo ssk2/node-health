@@ -411,12 +411,28 @@ CREATE TABLE CspCases (
 CREATE INDEX CasesByMachine ON CspCases(machine_id, opened_at DESC);
 CREATE INDEX OpenCases ON CspCases(status, opened_at);
 
+-- One row per controller deployment: how far it has read the event stream,
+-- when it last ran, and whether the fleet brake is on. The dashboard reads it.
+CREATE TABLE ControllerState (
+  controller_id      STRING(64) NOT NULL,   -- one per cluster, e.g. the cluster name
+  cursor_ingested_at TIMESTAMP,             -- position in HealthEvents ingest order
+  cursor_machine_id  STRING(36),
+  cursor_event_id    STRING(36),
+  leader             STRING(253),           -- pod name of the current leader
+  last_heartbeat     TIMESTAMP NOT NULL,
+  brake_tripped_at   TIMESTAMP,             -- null while the fleet brake is off
+  brake_reason       STRING(MAX),
+  updated_at         TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+) PRIMARY KEY (controller_id);
+
 CREATE CHANGE STREAM HealthStream FOR HealthEvents, PreflightRuns, CspCases;
 ```
 
 **Current mapping versus history.** A VM instance and its node name can outlive the hardware under them: after a GCE host repair the same instance ID comes back on different GPUs. So `Machines` allows many rows per instance and per node name, one per piece of hardware that has ever been there, and `NodeAttachments` holds the single current one. When node-monitor registers, one transaction resolves the hardware identity to a `Machines` row (inserting it if new) and points the node's attachment at it. If the attachment pointed at another machine, that machine is now displaced: it is not RETIRED yet, but no node maps to it, and the controller retires it with `identity_changed`.
 
 **Concurrency.** The controller updates `Machines.state` in a read-write transaction that checks `state_version`, inserts the `StateTransitions` row and any `RepairActions` row in the same commit. Two controller replicas, or a controller and a human in the dashboard, cannot race a machine into two states.
+
+**Controller state.** The controller saves its event cursor, a heartbeat and the fleet brake's status in `ControllerState` as it works. After a restart it resumes from the cursor. The dashboard shows the heartbeat age and the brake, which is how a stopped controller or a tripped brake becomes visible without alerting.
 
 **Recidivism** is a query, not a table: repair cycles per machine (and per GPU serial through `DevicesBySerial`) over 30 and 90 days, where a cycle is a HEALTHY to QUARANTINED transition. If the dashboard needs it fast at fleet scale we add a nightly rollup table.
 
