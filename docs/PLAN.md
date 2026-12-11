@@ -26,7 +26,7 @@ Run it with `make demo` (about 5 minutes): create a 1-server, 4-agent cluster; i
 2. [x] Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
 3. [x] Parallel worktrees: node-monitor and fake profile; controller (FSM, policy, actions); Spanner store and migrations; dashboard; CSP mock and preflight.
 4. [x] k3d test bed and demo script (`make demo`, `hack/demo.sh`). In k3d a reboot restarts the node's container for real, and a recreate also replaces its Node object.
-5. GKE integration: one GPU node, real Spanner, real NVIDIA profile, dashboard behind IAP.
+5. GKE integration: one GPU node, real Spanner, real NVIDIA profile. The dashboard is reached with `kubectl port-forward`.
 6. Stretch: component preflight suite; recidivism and CSP case tabs; user quarantine and the analysis agent (user quarantine is cheap and could move earlier).
 
 ## Follow-ups
@@ -58,7 +58,7 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 
 ### GCP (integration)
 
-- [x] GCP project and billing; enable Compute, GKE, Spanner, Cloud Storage, Artifact Registry and IAP APIs
+- [x] GCP project and billing; enable Compute, GKE, Spanner, Cloud Storage and Artifact Registry APIs (the IAP API was also enabled in the project and is unused)
 - [x] GPU quota for `a3-highgpu-1g` (Spot) in us-central1
 - [x] GKE Standard cluster with a CPU node pool for the controller, dashboard and CSP mock
 - [x] GPU node pool: managed driver install, `untested` taint, profile label (`hack/gke-up.sh gpu`; one Spot node)
@@ -69,7 +69,7 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 - [x] Workload Identity service accounts: node-monitor (Spanner write), controller (Spanner read-write, GCS write), dashboard (Spanner read)
 - [x] Artifact Registry repo; build and push images (linux/amd64)
 - [x] Helm install with the real NVIDIA profile and controller in dry-run mode (`deploy/helm/node-health/values-gke.yaml`; the H100 node went UNTESTED to HEALTHY on the four implemented checks)
-- [ ] IAP in front of the dashboard
+- IAP in front of the dashboard: out of scope. The dashboard Service stays ClusterIP and is reached with `kubectl port-forward`; nothing is exposed publicly.
 - [ ] Optional: Managed Service for Prometheus
 - [ ] Teardown script, so the GPU node is not left running (`hack/gke-down.sh` exists and has not been run yet)
 
