@@ -38,3 +38,6 @@ go.work.sum
 
 # Agent worktrees
 /.claude/worktrees/
+
+# Rust build output of the component preflight suite
+/preflight-rs/target/

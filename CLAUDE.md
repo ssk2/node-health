@@ -29,6 +29,7 @@ pkg/events/             shared event and signature types
 pkg/config/             environment variable names shared by the binaries and the Helm chart
 pkg/preflight/          contract between the controller and the preflight Job
 pkg/nodeaction/         contract between the controller and a repair action Job on the node
+preflight-rs/           Rust crate: node-component-preflight, the component suite's stressors (adapter in pkg/preflight/component)
 deploy/helm/            one chart for the stack
 hack/                   one-off scripts (k3d cluster, GKE turn-up)
 ```
@@ -44,7 +45,7 @@ hack/                   one-off scripts (k3d cluster, GKE turn-up)
 
 ## Development
 
-- Go throughout (latest stable). Format with `gofmt`, vet with `go vet ./...`.
+- Go throughout (latest stable). Format with `gofmt`, vet with `go vet ./...`. The one exception is `preflight-rs/`, which is Rust because it stresses hardware and must be a small static binary: build and test it through Docker with `make rs-test` and `make rs-build` (no local Rust needed; `make test` does not cover it).
 - `go test ./...` must pass without network or GPUs. Use the `fake` profile and the Spanner emulator (`SPANNER_EMULATOR_HOST`) for store tests; skip emulator tests when it is unset.
 - Store behaviour is specified by the conformance suite in `pkg/store/storetest`. Every `store.Store` implementation runs it, and a behaviour the controller relies on gets a case there. Use `pkg/store/memstore` as the store in controller, dashboard and node-monitor tests.
 - Table-driven tests for the FSM and policy: every transition and ladder step should have a case.
