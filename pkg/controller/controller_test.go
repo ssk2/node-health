@@ -324,80 +324,46 @@ func TestRejoinGoesBackToUntested(t *testing.T) {
 	h.wantPath(m.ID, fsm.Untested, fsm.Healthy, fsm.Untested, fsm.Healthy)
 }
 
-// insertingStore adds the method the store contract lacks, so the tests can
-// show what the controller does once it exists.
-type insertingStore struct {
-	store.Store
-	extra map[string]store.RepairAction
-}
-
-func (s *insertingStore) InsertRepairAction(_ context.Context, a store.RepairAction) error {
-	s.extra[a.ActionID] = a
-	return nil
-}
-
-func (s *insertingStore) ListRepairActions(ctx context.Context, f store.ActionFilter) ([]store.RepairAction, error) {
-	out, err := s.Store.ListRepairActions(ctx, f)
-	for _, a := range s.extra {
-		if a.MachineID == f.MachineID && len(f.Statuses) == 0 {
-			out = append([]store.RepairAction{a}, out...)
-		}
-	}
-	return out, err
-}
-
 // No fault found: the CSP rejects the case. The machine stays in CSP_REPAIR
 // with a notify for a human, and is never put back by itself.
 func TestCSPNoFaultFoundStaysWithNotify(t *testing.T) {
-	for _, withInsert := range []bool{true, false} {
-		name := "store can insert an action"
-		if !withInsert {
-			name = "store contract as it is"
+	h := newHarness(t)
+	m := h.healthy("gpu-0")
+	h.inject(m, "xid:64", events.Hard) // the rule goes straight to the CSP
+	h.settle()
+	h.wantPath(m.ID, fsm.Untested, fsm.Healthy, fsm.Quarantined, fsm.CSPRepair)
+	if len(h.infra.Records()) != 0 {
+		t.Fatal("xid:64 ran a local repair first")
+	}
+
+	h.csp.finish("NO_FAULT_FOUND")
+	h.settle()
+	h.clock.Advance(24 * time.Hour)
+	h.settle()
+
+	h.wantState(m.ID, fsm.CSPRepair)
+	h.wantNode("gpu-0", fsm.CSPRepair)
+	cases, _ := h.store.ListCspCases(ctx, store.CaseFilter{MachineID: m.ID})
+	if len(cases) != 1 || cases[0].Status != store.CaseRejected || !strings.Contains(cases[0].Resolution, "NO_FAULT_FOUND") || cases[0].ResolvedAt.IsZero() {
+		t.Fatalf("cases = %+v", cases)
+	}
+	if h.csp.reports != 1 {
+		t.Fatalf("reported %d times, want 1", h.csp.reports)
+	}
+	if a := h.action(m.ID, policy.ActionCSPReport); a.Status != store.ActionFailed || !strings.Contains(a.Error, "needs a human") {
+		t.Fatalf("csp_report = %+v", a)
+	}
+	notifies := 0
+	for _, a := range h.actions(m.ID) {
+		if a.Action == policy.ActionNotify {
+			notifies++
+			if a.Signature != "xid:64" || a.RuleName != "row-remap-failure" {
+				t.Errorf("notify = %+v", a)
+			}
 		}
-		t.Run(name, func(t *testing.T) {
-			h := newHarness(t)
-			if withInsert {
-				h.store = &insertingStore{Store: h.mem, extra: map[string]store.RepairAction{}}
-				h.newController()
-			}
-			m := h.healthy("gpu-0")
-			h.inject(m, "xid:64", events.Hard) // the rule goes straight to the CSP
-			h.settle()
-			h.wantPath(m.ID, fsm.Untested, fsm.Healthy, fsm.Quarantined, fsm.CSPRepair)
-			if len(h.infra.Records()) != 0 {
-				t.Fatal("xid:64 ran a local repair first")
-			}
-
-			h.csp.finish("NO_FAULT_FOUND")
-			h.settle()
-			h.clock.Advance(24 * time.Hour)
-			h.settle()
-
-			h.wantState(m.ID, fsm.CSPRepair)
-			h.wantNode("gpu-0", fsm.CSPRepair)
-			cases, _ := h.store.ListCspCases(ctx, store.CaseFilter{MachineID: m.ID})
-			if len(cases) != 1 || cases[0].Status != store.CaseRejected || !strings.Contains(cases[0].Resolution, "NO_FAULT_FOUND") || cases[0].ResolvedAt.IsZero() {
-				t.Fatalf("cases = %+v", cases)
-			}
-			if h.csp.reports != 1 {
-				t.Fatalf("reported %d times, want 1", h.csp.reports)
-			}
-			if a := h.action(m.ID, policy.ActionCSPReport); a.Status != store.ActionFailed || !strings.Contains(a.Error, "needs a human") {
-				t.Fatalf("csp_report = %+v", a)
-			}
-			notifies := 0
-			for _, a := range h.actions(m.ID) {
-				if a.Action == policy.ActionNotify {
-					notifies++
-					if a.Signature != "xid:64" || a.RuleName != "row-remap-failure" {
-						t.Errorf("notify = %+v", a)
-					}
-				}
-			}
-			if want := map[bool]int{true: 1, false: 0}[withInsert]; notifies != want {
-				t.Fatalf("%d notify actions, want %d", notifies, want)
-			}
-		})
+	}
+	if notifies != 1 {
+		t.Fatalf("%d notify actions, want 1", notifies)
 	}
 }
 

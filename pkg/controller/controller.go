@@ -66,7 +66,6 @@ type Controller struct {
 
 	// cspRetry spaces out retries of failed CSP calls, by machine.
 	cspRetry map[string]*backoff
-	warned   map[string]bool
 }
 
 type backoff struct {
@@ -92,7 +91,6 @@ func New(cfg Config, d Deps) (*Controller, error) {
 		held:       map[string]string{},
 		brakeViews: map[string]*BrakeView{},
 		cspRetry:   map[string]*backoff{},
-		warned:     map[string]bool{},
 	}, nil
 }
 
@@ -444,16 +442,6 @@ func (c *Controller) move(ctx context.Context, m store.Machine, h history, d Dec
 	return true, nil
 }
 
-// actionInserter is the one thing the store contract lacks: inserting a
-// RepairActions row without a transition. A notify raised while a machine
-// stays where it is (a CSP case rejected in CSP_REPAIR) needs it. A store
-// that has the method gets the row; with one that does not, the controller
-// says so in its log and relies on what it can write (the case row and the
-// csp_report action's error).
-type actionInserter interface {
-	InsertRepairAction(ctx context.Context, a store.RepairAction) error
-}
-
 // recordNotify flags a machine for a human without changing its state.
 func (c *Controller) recordNotify(ctx context.Context, h history, row store.RepairAction, why string) error {
 	for _, a := range h.actions {
@@ -461,15 +449,5 @@ func (c *Controller) recordNotify(ctx context.Context, h history, row store.Repa
 			return nil
 		}
 	}
-	ins, ok := c.Store.(actionInserter)
-	if !ok {
-		if !c.warned[row.ActionID] {
-			c.warned[row.ActionID] = true
-			c.Log.Warn("machine needs a human, but the store cannot record a notify action without a transition",
-				"machine", row.MachineID, "signature", row.Signature, "why", why)
-		}
-		return nil
-	}
-	c.Log.Warn("machine needs a human", "machine", row.MachineID, "signature", row.Signature, "why", why)
-	return ins.InsertRepairAction(ctx, row)
+	return c.Store.InsertRepairAction(ctx, row)
 }

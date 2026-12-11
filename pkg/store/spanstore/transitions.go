@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"cloud.google.com/go/spanner"
+	"google.golang.org/grpc/codes"
 
 	"github.com/ssk2/node-health/pkg/events"
 	"github.com/ssk2/node-health/pkg/fsm"
@@ -141,11 +142,7 @@ func (s *Store) Transition(ctx context.Context, req store.TransitionRequest) (st
 		}
 		if a := req.Action; a != nil {
 			// Insert, not InsertOrUpdate: reusing an action ID fails the commit.
-			muts = append(muts, spanner.Insert(tableActions, actionCols, []any{
-				a.MachineID, a.ActionID, string(a.Signature), a.RuleName, a.Rung, string(a.Action), string(a.Status),
-				a.CreatedAt, nullTime(a.FinishedAt), nullTime(a.SoakPassedAt), nullString(a.EvidenceURI),
-				nullString(a.Error), a.PolicyVersion,
-			}))
+			muts = append(muts, insertAction(*a))
 		}
 		return txn.BufferWrite(muts)
 	})
@@ -159,6 +156,37 @@ func (s *Store) Transition(ctx context.Context, req store.TransitionRequest) (st
 	m.StateVersion++
 	m.StateSince, m.UpdatedAt = commit.UTC(), commit.UTC()
 	return m, nil
+}
+
+func insertAction(a store.RepairAction) *spanner.Mutation {
+	return spanner.Insert(tableActions, actionCols, []any{
+		a.MachineID, a.ActionID, string(a.Signature), a.RuleName, a.Rung, string(a.Action), string(a.Status),
+		a.CreatedAt, nullTime(a.FinishedAt), nullTime(a.SoakPassedAt), nullString(a.EvidenceURI),
+		nullString(a.Error), a.PolicyVersion,
+	})
+}
+
+func (s *Store) InsertRepairAction(ctx context.Context, a store.RepairAction) error {
+	if a.ActionID == "" {
+		return errors.New("spanstore: repair action needs an action ID")
+	}
+	_, err := s.client.ReadWriteTransaction(ctx, func(ctx context.Context, txn *spanner.ReadWriteTransaction) error {
+		if _, err := readMachine(ctx, txn, a.MachineID); err != nil {
+			return err
+		}
+		_, err := txn.ReadRow(ctx, tableActions, spanner.Key{a.MachineID, a.ActionID}, []string{"action_id"})
+		if err == nil {
+			return nil // already recorded
+		}
+		if spanner.ErrCode(err) != codes.NotFound {
+			return err
+		}
+		return txn.BufferWrite([]*spanner.Mutation{insertAction(a)})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return wrap(err, fmt.Sprintf("repair action %q", a.ActionID))
 }
 
 func (s *Store) UpdateRepairAction(ctx context.Context, a store.RepairAction) error {
