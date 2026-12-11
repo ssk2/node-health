@@ -20,8 +20,10 @@ CHART_REF := $(if $(shell command -v helm 2>/dev/null),$(CHART),/charts/node-hea
 RUST_IMAGE ?= rust:1.100-alpine
 CARGO_RUN := docker run --rm -v $(CURDIR)/preflight-rs:/src -w /src -e CARGO_HOME=/src/target/cargo-home $(RUST_IMAGE)
 COMPONENT_BIN := preflight-rs/target/release/node-component-preflight
+# The GPU kernels are PTX generated once with nvcc from the CUDA toolkit image.
+CUDA_IMAGE ?= nvidia/cuda:12.2.2-devel-ubuntu22.04
 
-.PHONY: all build test lint fmt sync-policy helm-lint k3d-up k3d-down clean image image-push render deploy undeploy demo dash rs-test rs-build component-integration
+.PHONY: all build test lint fmt sync-policy helm-lint k3d-up k3d-down clean image image-push render deploy undeploy demo dash rs-test rs-build component-integration rs-ptx
 
 all: lint test build
 
@@ -44,6 +46,14 @@ rs-test:
 rs-build:
 	$(CARGO_RUN) cargo build --locked --release
 	@ls -l $(COMPONENT_BIN)
+
+## rs-ptx: regenerate the GPU kernels' PTX (kernels/stress.ptx) from stress.cu with nvcc, in Docker
+# --fmad=false keeps the float results bit-exact against the CPU reference;
+# sm_75 is the oldest GPU the PTX is for (the driver compiles it for the GPU
+# it finds). Commit stress.cu and stress.ptx together.
+rs-ptx:
+	docker run --rm -v $(CURDIR)/preflight-rs/kernels:/k -w /k $(CUDA_IMAGE) \
+		nvcc -ptx --fmad=false -O3 -arch=sm_75 -o stress.ptx stress.cu
 
 ## component-integration: run the Go adapter against the real Rust binary, in Docker
 component-integration: rs-build
