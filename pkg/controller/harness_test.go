@@ -137,6 +137,7 @@ func testConfig(t *testing.T) Config {
 		ProfileActions:   map[string][]policy.Action{testProfile: {"gpu_reset"}},
 		PreflightImage:   "registry/node-preflight:dev",
 		NodeMonitorImage: "registry/node-monitor:dev",
+		JobEnv:           []corev1.EnvVar{{Name: "NODE_HEALTH_STORE", Value: "memory"}},
 	}
 }
 

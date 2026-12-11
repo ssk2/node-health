@@ -246,6 +246,36 @@ func setEnv(c *corev1.Container, vars ...corev1.EnvVar) {
 	}
 }
 
+// healthTolerations lets a Job run on a node in any health state, cordoned
+// or not: preflight runs in UNTESTED and repairs run in REPAIRING.
+func healthTolerations() []corev1.Toleration {
+	var out []corev1.Toleration
+	for _, key := range append(fsm.HealthTaintKeys(), corev1.TaintNodeUnschedulable) {
+		out = append(out, corev1.Toleration{Key: key, Operator: corev1.TolerationOpExists})
+	}
+	return out
+}
+
+// mountHostPaths mounts each host directory read-write at the same path in
+// the pod's first container, unless the pod already mounts something there.
+func mountHostPaths(pod *corev1.PodSpec, paths []string) {
+	c := &pod.Containers[0]
+	typ := corev1.HostPathDirectoryOrCreate
+	for i, p := range paths {
+		mounted := false
+		for _, m := range c.VolumeMounts {
+			mounted = mounted || m.MountPath == p
+		}
+		if mounted {
+			continue
+		}
+		name := fmt.Sprintf("node-health-host-%d", i)
+		pod.Volumes = append(pod.Volumes, corev1.Volume{Name: name,
+			VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: p, Type: &typ}}})
+		c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: name, MountPath: p})
+	}
+}
+
 func oneShotJob(name, namespace string, labels map[string]string, now time.Time, pod corev1.PodSpec) *batchv1.Job {
 	// No retries inside the Job: a pod that restarts would reuse its run or
 	// action ID. A failed Job is a failed attempt, and the controller makes
@@ -283,12 +313,9 @@ func (k *KubeExecutor) StartPreflight(ctx context.Context, j PreflightJob) error
 	pod := corev1.PodSpec{
 		ServiceAccountName: k.cfg.PreflightServiceAccount,
 		Containers:         []corev1.Container{c},
-		// Only the untested taint is tolerated: preflight runs on a node in
-		// UNTESTED and nowhere else.
-		Tolerations: []corev1.Toleration{{
-			Key: fsm.TaintUntested, Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule,
-		}},
+		Tolerations:        healthTolerations(),
 	}
+	mountHostPaths(&pod, k.cfg.JobHostPaths)
 	pinToNode(&pod, j.Target.NodeName)
 	labels := map[string]string{
 		preflight.LabelRunID:     j.RunID,
@@ -385,12 +412,7 @@ func (k *KubeExecutor) actionPod(ctx context.Context) (corev1.PodSpec, error) {
 		return corev1.PodSpec{}, fmt.Errorf("controller: DaemonSet %s/%s not found and %s is not set, cannot run node actions",
 			k.cfg.Namespace, k.cfg.NodeMonitorDaemonSet, EnvNodeMonitorImage)
 	}
-	c := corev1.Container{Image: k.cfg.NodeMonitorImage}
-	setEnv(&c, k.cfg.JobEnv...)
-	return corev1.PodSpec{
-		Containers:  []corev1.Container{c},
-		Tolerations: []corev1.Toleration{{Operator: corev1.TolerationOpExists}},
-	}, nil
+	return corev1.PodSpec{Containers: []corev1.Container{{Image: k.cfg.NodeMonitorImage}}}, nil
 }
 
 func (k *KubeExecutor) RunNodeAction(ctx context.Context, a NodeAction) (Outcome, error) {
@@ -407,10 +429,10 @@ func (k *KubeExecutor) RunNodeAction(ctx context.Context, a NodeAction) (Outcome
 		}
 		c := &pod.Containers[0]
 		c.Name = nodeaction.ContainerName
-		// The image's entrypoint is the node-monitor binary; the subcommand
-		// goes in as its argument.
-		c.Args = []string{nodeaction.Subcommand}
+		c.Command = []string{"node-monitor", nodeaction.Subcommand}
+		c.Args = nil
 		c.TerminationMessagePath = nodeaction.TerminationMessagePath
+		setEnv(c, k.cfg.JobEnv...)
 		setEnv(c,
 			corev1.EnvVar{Name: config.EnvProfile, Value: a.Profile},
 			corev1.EnvVar{Name: config.EnvNodeName, Value: a.Target.NodeName},
@@ -419,6 +441,8 @@ func (k *KubeExecutor) RunNodeAction(ctx context.Context, a NodeAction) (Outcome
 			corev1.EnvVar{Name: nodeaction.EnvMachineID, Value: a.Target.MachineID},
 			corev1.EnvVar{Name: nodeaction.EnvDeviceID, Value: a.DeviceID},
 		)
+		pod.Tolerations = append(pod.Tolerations, healthTolerations()...)
+		mountHostPaths(&pod, k.cfg.JobHostPaths)
 		pinToNode(&pod, a.Target.NodeName)
 		labels := map[string]string{
 			nodeaction.LabelActionID:  a.ActionID,
