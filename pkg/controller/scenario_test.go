@@ -29,6 +29,33 @@ func env(c corev1.Container) map[string]string {
 	return out
 }
 
+func toleratesHealthTaints(pod corev1.PodSpec) bool {
+	for _, key := range append(fsm.HealthTaintKeys(), corev1.TaintNodeUnschedulable) {
+		ok := false
+		for _, tol := range pod.Tolerations {
+			ok = ok || (tol.Operator == corev1.TolerationOpExists && (tol.Key == key || tol.Key == "") && tol.Effect == "")
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func mountsFakeDir(pod corev1.PodSpec) bool {
+	for _, v := range pod.Volumes {
+		if v.HostPath == nil || v.HostPath.Path != DefaultJobHostPath || *v.HostPath.Type != corev1.HostPathDirectoryOrCreate {
+			continue
+		}
+		for _, m := range pod.Containers[0].VolumeMounts {
+			if m.Name == v.Name && m.MountPath == DefaultJobHostPath && !m.ReadOnly {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Scenario 1: a new node boots UNTESTED, passes preflight and goes HEALTHY.
 func TestScenarioNewNodePassesPreflight(t *testing.T) {
 	h := newHarness(t)
@@ -52,8 +79,10 @@ func TestScenarioNewNodePassesPreflight(t *testing.T) {
 		t.Errorf("env = %v", e)
 	case *job.Spec.BackoffLimit != 0, pod.RestartPolicy != corev1.RestartPolicyNever:
 		t.Errorf("job must not retry in place: backoffLimit %d, restartPolicy %s", *job.Spec.BackoffLimit, pod.RestartPolicy)
-	case len(pod.Tolerations) != 1, pod.Tolerations[0].Key != fsm.TaintUntested:
-		t.Errorf("tolerations = %v, want only the untested taint", pod.Tolerations)
+	case !toleratesHealthTaints(pod), !mountsFakeDir(pod):
+		t.Errorf("pod must tolerate the health taints and mount %s: %+v", DefaultJobHostPath, pod)
+	case e[config.EnvStore] != "memory":
+		t.Errorf("store env not passed through: %v", e)
 	case pod.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchFields[0].Values[0] != "gpu-0":
 		t.Errorf("job is not pinned to the node: %+v", pod.Affinity)
 	}
@@ -121,8 +150,12 @@ func TestScenarioXid63DegradedResetHealthy(t *testing.T) {
 	switch {
 	case job.Name != nodeaction.JobName(a.ActionID), job.Labels[nodeaction.LabelActionID] != a.ActionID:
 		t.Errorf("job = %s %v", job.Name, job.Labels)
-	case c.Name != nodeaction.ContainerName, c.Image != h.cfg.NodeMonitorImage, len(c.Args) != 1, c.Args[0] != nodeaction.Subcommand:
+	case c.Name != nodeaction.ContainerName, c.Image != h.cfg.NodeMonitorImage, strings.Join(c.Command, " ") != "node-monitor action":
 		t.Errorf("container = %+v", c)
+	case !toleratesHealthTaints(job.Spec.Template.Spec), !mountsFakeDir(job.Spec.Template.Spec), e[config.EnvStore] != "memory":
+		t.Errorf("action pod must tolerate the health taints, mount %s and get the store env: %+v", DefaultJobHostPath, job.Spec.Template.Spec)
+	case *job.Spec.BackoffLimit != 0, job.Spec.Template.Spec.RestartPolicy != corev1.RestartPolicyNever:
+		t.Errorf("action job must not retry in place")
 	case e[nodeaction.EnvAction] != "gpu_reset", e[nodeaction.EnvActionID] != a.ActionID, e[nodeaction.EnvMachineID] != m.ID,
 		e[nodeaction.EnvDeviceID] != "gpu3", e[config.EnvNodeName] != "gpu-0", e[config.EnvProfile] != testProfile:
 		t.Errorf("env = %v", e)

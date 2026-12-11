@@ -3,6 +3,7 @@ package controller
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -25,9 +26,14 @@ const (
 	EnvPreflightServiceAccount = "NODE_HEALTH_PREFLIGHT_SERVICE_ACCOUNT"
 	EnvNodeMonitorDaemonSet    = "NODE_HEALTH_NODE_MONITOR_DAEMONSET"
 	EnvNodeMonitorImage        = "NODE_HEALTH_NODE_MONITOR_IMAGE"
-	EnvPollInterval            = "NODE_HEALTH_POLL_INTERVAL"
-	EnvResyncInterval          = "NODE_HEALTH_RESYNC_INTERVAL"
+	// EnvJobHostPaths is a comma-separated list for Config.JobHostPaths.
+	EnvJobHostPaths   = "NODE_HEALTH_JOB_HOST_PATHS"
+	EnvPollInterval   = "NODE_HEALTH_POLL_INTERVAL"
+	EnvResyncInterval = "NODE_HEALTH_RESYNC_INTERVAL"
 )
+
+// DefaultJobHostPath is where the fake profile keeps its state on a node.
+const DefaultJobHostPath = "/var/lib/node-health/fake"
 
 // Config is the controller's settings. Zero fields take the defaults in
 // withDefaults.
@@ -52,6 +58,11 @@ type Config struct {
 	// when it cannot be read.
 	NodeMonitorDaemonSet string
 	NodeMonitorImage     string
+	// JobHostPaths are host directories mounted read-write, at the same
+	// path, into every preflight and action Job. The default is where the
+	// fake profile keeps its state on the node; a profile with other needs
+	// supplies its own list. Set it to an empty, non-nil slice for none.
+	JobHostPaths []string
 	// JobEnv is added to every Job the controller creates: the store
 	// settings the node-side binaries need.
 	JobEnv []corev1.EnvVar
@@ -112,6 +123,9 @@ func (c Config) withDefaults() Config {
 	def(&c.CSPBackoffMin, 5*time.Second)
 	def(&c.CSPBackoffMax, 5*time.Minute)
 	def(&c.CSPTimeout, 30*time.Second)
+	if c.JobHostPaths == nil {
+		c.JobHostPaths = []string{DefaultJobHostPath}
+	}
 	if c.MaxPreflightAttempts == 0 {
 		c.MaxPreflightAttempts = 3
 	}
@@ -165,6 +179,14 @@ func ConfigFromEnv() (Config, error) {
 	for _, name := range []string{config.EnvStore, config.EnvSpannerDatabase, config.EnvSpannerEmulatorHost} {
 		if v := os.Getenv(name); v != "" {
 			c.JobEnv = append(c.JobEnv, corev1.EnvVar{Name: name, Value: v})
+		}
+	}
+	if v, ok := os.LookupEnv(EnvJobHostPaths); ok {
+		c.JobHostPaths = []string{}
+		for _, p := range strings.Split(v, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				c.JobHostPaths = append(c.JobHostPaths, p)
+			}
 		}
 	}
 	var err error

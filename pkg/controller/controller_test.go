@@ -555,14 +555,18 @@ func TestRestartResumesRunningAction(t *testing.T) {
 		h.wantPath(m.ID, fsm.Untested, fsm.Healthy, fsm.Degraded, fsm.Repairing, fsm.Quarantined, fsm.Repairing)
 	})
 	t.Run("fails", func(t *testing.T) {
-		h, m, _ := setup(t)
+		h, m, a := setup(t)
 		h.settle()
 		h.finishActionJob(m.ID, false)
 		if err := h.c.Resync(ctx); err != nil {
 			t.Fatal(err)
 		}
-		acts := h.actions(m.ID)
-		failed := acts[len(acts)-1]
+		var failed store.RepairAction
+		for _, x := range h.actions(m.ID) {
+			if x.ActionID == a.ActionID {
+				failed = x
+			}
+		}
 		if failed.Status != store.ActionFailed || failed.Error != "nvidia-smi -r failed" {
 			t.Fatalf("action = %+v", failed)
 		}
