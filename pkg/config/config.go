@@ -32,7 +32,9 @@ const (
 	EnvControllerID = "NODE_HEALTH_CONTROLLER_ID"
 	// EnvPolicyFile is the path of the mounted policy rules.
 	EnvPolicyFile = "NODE_HEALTH_POLICY_FILE"
-	// EnvDryRun makes the controller record repairs without running them.
+	// EnvDryRun makes the controller record repairs without running them
+	// (default true). The controller also sets it, to false, on the action
+	// Jobs it creates; there a missing value means a dry run.
 	EnvDryRun = "NODE_HEALTH_DRY_RUN"
 	// EnvPreflightImage is the image the controller uses for preflight Jobs.
 	EnvPreflightImage = "NODE_HEALTH_PREFLIGHT_IMAGE"

@@ -68,7 +68,10 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 - [x] GCS bucket for evidence bundles
 - [x] Workload Identity service accounts: node-monitor (Spanner write), controller (Spanner read-write, GCS write), dashboard (Spanner read)
 - [x] Artifact Registry repo; build and push images (linux/amd64)
-- [x] Helm install with the real NVIDIA profile and controller in dry-run mode (`deploy/helm/node-health/values-gke.yaml`; the H100 node went UNTESTED to HEALTHY on the four implemented checks)
+- [x] Helm install with the real NVIDIA profile (`deploy/helm/node-health/values-gke.yaml`; the H100 node went UNTESTED to HEALTHY on the four implemented checks)
+- [x] Real repairs on the GKE node: host reboot and GPU reset switched on in the GKE values, CSP cases to the mock only. Injected Xid 79 (`hack/gke-inject-xid.sh 79`) went QUARANTINED, REPAIRING, a real reboot of the VM, UNTESTED, HEALTHY; a second one went to CSP_REPAIR through the mock
+- [ ] Real `gpu_reset` on the GKE node has not been run yet (inject Xid 63)
+- [ ] A machine whose CSP case is rejected (no fault found) stays in CSP_REPAIR with no way back short of new hardware; on a one-node pool that ends the demo. Needs an operator action
 - IAP in front of the dashboard: out of scope. The dashboard Service stays ClusterIP and is reached with `kubectl port-forward`; nothing is exposed publicly.
 - [ ] Optional: Managed Service for Prometheus
 - [ ] Teardown script, so the GPU node is not left running (`hack/gke-down.sh` exists and has not been run yet)

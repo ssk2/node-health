@@ -19,7 +19,7 @@ We build a closed-loop node health system for 8x H100 HGX nodes on Kubernetes: d
 - Reusable cluster-creation tooling.
 - Job-level failure handling (checkpoint/restart) beyond surfacing which jobs were on a node when it failed.
 - Alerting and paging. In production the fleet brake tripping and the controller being down should each raise an alert; for the demo, anything that needs a human shows as a flag on the dashboard.
-- Executing repairs on real hardware. On GKE the controller runs actions in dry-run mode: it records what it would do (reboot, reset, CSP report) without doing it. In k3d, actions are simulated against the fake nodes.
+- Filing real CSP cases. A case only ever goes to the mock CSP API; the real `reportHostAsFaulty` is never called. Local repairs do run for real, on GKE as in k3d, except `recreate` and evidence collection on GKE, which are recorded only: see "What runs for real".
 - Operator hold (a flag that freezes automation on a machine while a human investigates). Useful in production, left out of the demo.
 - Initial validation (burn-in) of newly delivered hardware. Early-life failures on the bathtub curve call for long acceptance testing before a node joins the fleet; preflight here is a fast gate, not a burn-in.
 - A Pub/Sub or ingest buffer between node-monitor and Spanner. node-monitor writes directly with batching; a buffer is the scale-out path.
@@ -189,12 +189,41 @@ Remediation is an **escalation ladder per fault signature**, written as data. Th
 | `cordon` / `taint` | Applies the state's taint and label | Node object reflects it |
 | `drain` | Evicts pods, respecting PDBs, with a deadline; force after deadline for QUARANTINED | No non-DaemonSet pods left |
 | `collect_evidence` | Snapshots logs and diagnostics to GCS before anything destructive | Bundle uploaded, URI on the action row |
-| `reboot` | Soft reboot via a privileged one-shot pod; falls back to CSP hard reset if the node is unreachable | Boot ID changed, node Ready |
-| `recreate` | Deletes the VM so the managed instance group recreates it from the golden image. In k3d: deletes the Node object and restarts the node's container, so the kubelet registers a fresh Node | New node registers, enters UNTESTED |
+| `reboot` | Soft reboot via a privileged one-shot Job on the node (`node-monitor host-reboot`): an orderly `systemctl reboot` of a real host, a container restart in k3d. The Job refuses unless its guards pass (see "What runs for real"). Falls back to CSP hard reset if the node is unreachable (not built) | The Job runs again after the restart and finds its tmpfs marker gone and its on-disk marker still there; node Ready |
+| `recreate` | Deletes the VM so the managed instance group recreates it from the golden image. In k3d: deletes the Node object and restarts the node's container, so the kubelet registers a fresh Node. On GKE it is recorded and not run: a deleted Spot H100 VM may not get its capacity back | New node registers, enters UNTESTED |
 | `run_preflight` | Creates the preflight Job for the node | Job result recorded |
 | `csp_report` | Opens a CSP case with fault reason and evidence; polls it | Case ID recorded; case reaches a terminal state |
 | `notify` | Sets a needs-human flag shown on the dashboard | Delivered |
 | `retire` | Marks the Machine RETIRED. Never touches the Node object, which by then belongs to other hardware | Machine is RETIRED |
+
+### What runs for real
+
+Dry-run is the default: with `NODE_HEALTH_DRY_RUN` unset the controller records every repair and runs none, and each environment's values file switches real actions on explicitly.
+
+| Action | k3d (`values-k3d.yaml`) | GKE (`values-gke.yaml`) |
+| --- | --- | --- |
+| `cordon`, `taint`, `drain` | Real | Real |
+| `run_preflight` | Real (fake profile) | Real (NVIDIA profile, on the GPU) |
+| `reboot` | Real: restarts the k3d node's container (`controller.infra: k3d`) | Real: orderly reboot of the VM (`controller.infra: host`) |
+| `gpu_reset` | Real against the fake GPUs | Real: `nvidia-smi --gpu-reset` (`NODE_HEALTH_NVIDIA_ALLOW_REPAIR=true`) |
+| `recreate` | Real: Node object deleted, container restarted | Recorded only. Deleting the VM of a Spot H100 node risks not getting the capacity back |
+| `collect_evidence` | Recorded only | Recorded only |
+| `csp_report` | Mock CSP | Mock CSP. The controller has no client for the real GCE API |
+| `notify`, `retire` | Real (rows in the store) | Real |
+
+**Guards on a real reboot.** The reboot is a Job on the node running `node-monitor host-reboot`, which refuses unless all of these hold:
+
+- The controller is not in dry-run and its infra kind is `host`; an unknown kind stops the controller at start.
+- The Job carries `NODE_HEALTH_ALLOW_REBOOT=host`. There is no default, and the k3d value does not pass on a real host (nor `host` on a k3d node or any Docker container).
+- The pod runs on the node it was told to reboot: `NODE_NAME` equals the pod's own `spec.nodeName` from the downward API.
+- Just before rebooting, the Node object carries the `node-health.io/profile` label and `node-health.io/state=REPAIRING`: only a node this system manages, and only while the controller has it cordoned and drained for a repair.
+- The controller checks the node attachment (machine, node name, Node UID) before it creates the Job, as for every node write.
+
+The reboot itself is `systemctl reboot` on the host, reached through PID 1's root from a privileged pod in the host's PID namespace, so the kubelet gets its graceful shutdown period; the kernel reboot call is the fallback. It needs no cloud API and no IAM. The Job leaves one marker on disk (`/var/lib/node-health/reboot`, which survives a reboot on Container-Optimized OS) and one on tmpfs (`/run`), and succeeds only on a later run that finds the tmpfs marker gone; the action is done when the Node is Ready again.
+
+**Guards on a real GPU reset.** Two switches set in two places must agree: the controller is not in dry-run, so it creates the action Job and sets `NODE_HEALTH_DRY_RUN=false` on it (a Job without the variable is a dry run), and the node pool's environment carries `NODE_HEALTH_NVIDIA_ALLOW_REPAIR=true`. The precheck refuses while any compute process holds a GPU.
+
+**Injecting a fault on real hardware.** `hack/gke-inject-xid.sh <xid> [gpu-pci]` appends a line in the driver's format to a file on the node, which the NVIDIA profile's `xid-inject` detector tails and runs through the same Xid parser as the kernel log. The detector exists only where `NODE_HEALTH_NVIDIA_XID_INJECT_FILE` is set (the GKE values), and its events carry `kmsg_origin=injected`. The fault is fake; what the controller then does is not. The injection does not go through `/dev/kmsg` because that turned out to be unsafe on GCE: an Xid 79 line written to the kernel log of the Spot `a3-highgpu-1g` node got the VM preempted by Compute Engine about four seconds later, twice out of two tries (2026-12-11; the instance's `preempted` metadata flipped before our own reboot Job had started, and the instance group replaced the VM with different hardware). We do not know what on Google's side reads the line. It also means the kernel log of a GCE GPU node is watched by more than us: a real Xid 79 there may take the VM away before the ladder's reboot runs, in which case the machine is detached and the replacement registers as a new machine. An Xid line a process does write to `/dev/kmsg` is still acted on, and marked `kmsg_origin=userspace` (the kernel files it under facility user, never kern).
 
 ### NVIDIA H100 actions (in the `nvidia-h100-sxm-8` profile)
 

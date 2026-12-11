@@ -164,9 +164,9 @@ func (s *System) smi(ctx context.Context, args ...string) ([]byte, error) {
 //
 // It runs nothing when the target is a dry run: it logs the command and
 // returns ran=false. It also runs nothing unless repairs are armed for this
-// node (AllowRepair, from EnvAllowRepair): `node-monitor action` treats a
-// missing NODE_HEALTH_DRY_RUN as "not a dry run", so the target's flag alone
-// is one forgotten variable away from a real reset.
+// node (AllowRepair, from EnvAllowRepair): two switches set in two places
+// (the controller's dry-run mode and the node pool's environment) must both
+// say yes before a GPU is reset.
 func (s *System) mutate(ctx context.Context, t profile.Target, smiArgs ...string) (ran bool, err error) {
 	path, perr := s.smiPath()
 	if perr != nil {

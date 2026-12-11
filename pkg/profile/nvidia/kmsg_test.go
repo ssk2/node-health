@@ -154,3 +154,43 @@ func TestKmsgDetectorCannotStart(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// An Xid line a process writes to /dev/kmsg is filed by the kernel under
+// facility user (priority 12 = 1*8 + 4 for a "<4>" line), which the driver's
+// own lines never have. The detector acts on it and marks the event.
+func TestKmsgDetectorMarksUserspaceRecords(t *testing.T) {
+	e := newTestEnv(t)
+	e.register(t)
+	c := &collector{}
+	stop := runDetector(t, &KmsgDetector{sys: e.sys}, c)
+	waitFor(t, "the detector to open the log", func() bool { e.kmsg.mu.Lock(); defer e.kmsg.mu.Unlock(); return e.kmsg.opens == 1 })
+	e.kmsg.feed("12,1317,2718281828,-;NVRM: Xid (PCI:0000:3b:00): 79, pid='<unknown>', name=<unknown>, GPU has fallen off the bus.\n")
+	e.kmsg.feed("4,1318,2718281900,-;NVRM: Xid (PCI:0000:3b:00): 79, pid='<unknown>', name=<unknown>, GPU has fallen off the bus.\n")
+	waitFor(t, "the records to be read", func() bool { return e.kmsg.pending() == 0 })
+	if err := stop(); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	got := c.all()
+	if len(got) != 2 {
+		t.Fatalf("%d events, want 2", len(got))
+	}
+	for _, ev := range got {
+		if ev.Signature != "xid:79" || ev.Severity != events.Hard || ev.DeviceID != "gpu2" {
+			t.Errorf("event = %+v", ev)
+		}
+	}
+	if got[0].Attributes[AttrKmsgOrigin] != KmsgOriginUserspace {
+		t.Errorf("the userspace record's event is not marked: %v", got[0].Attributes)
+	}
+	if _, marked := got[1].Attributes[AttrKmsgOrigin]; marked {
+		t.Errorf("the kernel's own record is marked as userspace: %v", got[1].Attributes)
+	}
+}
+
+func TestRecordFromKernel(t *testing.T) {
+	for prio, want := range map[int]bool{0: true, 3: true, 4: true, 7: true, 8: false, 12: false, 14: false, 30: false} {
+		if got := (Record{Priority: prio}).FromKernel(); got != want {
+			t.Errorf("priority %d: FromKernel = %v, want %v", prio, got, want)
+		}
+	}
+}

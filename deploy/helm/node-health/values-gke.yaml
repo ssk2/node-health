@@ -1,6 +1,11 @@
 # Overrides for the GKE integration cluster: one a3-highgpu-1g node with the
-# real NVIDIA profile, real Cloud Spanner, the in-cluster CSP mock, and the
-# controller in dry-run. Nothing here executes a repair.
+# real NVIDIA profile, real Cloud Spanner and the in-cluster CSP mock.
+#
+# Repairs RUN FOR REAL here: the controller cordons, taints and drains the GPU
+# node, reboots the VM (controller.infra: host) and resets its GPU
+# (NODE_HEALTH_NVIDIA_ALLOW_REPAIR below). Still recorded only: recreate and
+# evidence collection. CSP cases go to the in-cluster mock and nowhere else;
+# the chart has no setting that reaches the real GCE API.
 #
 #   helm upgrade --install node-health deploy/helm/node-health \
 #     --kube-context <gke context> --namespace node-health \
@@ -31,9 +36,12 @@ workloadIdentity:
 
 controller:
   replicas: 2
-  # Always on GKE: repairs are recorded, never run.
-  dryRun: true
-  infra: dry-run
+  # Run repairs. Set dryRun: true to go back to recording them.
+  dryRun: false
+  # reboot: an orderly reboot of the VM, asked for from a privileged Job on
+  # the node itself (no GCP API or IAM involved). recreate stays recorded
+  # only: deleting a Spot H100 VM risks not getting the capacity back.
+  infra: host
   # Jobs get their host mounts from the node-monitor pod template.
   jobHostPaths: []
 
@@ -61,8 +69,28 @@ nodeMonitor:
     # reports persistence mode Disabled.
     - name: NODE_HEALTH_NVIDIA_PERSISTENCE_MODE
       value: any
-    # NODE_HEALTH_NVIDIA_ALLOW_REPAIR is deliberately absent: with it unset
-    # the profile refuses every state-changing command.
+    # Arms the profile's state-changing commands (gpu_reset runs `nvidia-smi
+    # --gpu-reset`). Set here and nowhere else: without it the profile refuses
+    # them even when the controller is not in dry-run. Action Jobs copy this
+    # pod's environment, which is how they get it.
+    - name: NODE_HEALTH_NVIDIA_ALLOW_REPAIR
+      value: "true"
+    # Fault injection for the demo: hack/gke-inject-xid.sh appends fake Xid
+    # lines to this file on the node and node-monitor reads them as Xids,
+    # marked kmsg_origin=injected. It is a file and not /dev/kmsg because an
+    # Xid 79 line in the kernel log of this Spot VM got it preempted by
+    # Compute Engine within seconds (twice out of two tries). Remove the
+    # variable to switch injection off.
+    - name: NODE_HEALTH_NVIDIA_XID_INJECT_FILE
+      value: /var/lib/node-health/nvidia/injected-xids
+
+policy:
+  # The GPU pool here is one machine, and the brake never allows less than
+  # one machine per window. With the default hour, the second fault of the
+  # demo (the one that should climb the ladder to the CSP) would be held for
+  # the rest of the hour. A short window keeps the brake in the path without
+  # stalling a one-node demo; a real pool keeps the default (5% per hour).
+  fleetBrake: { maxPercent: 100, window: 1m }
 
 dash:
   replicas: 1

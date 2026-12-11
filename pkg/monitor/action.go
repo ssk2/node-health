@@ -35,6 +35,9 @@ func ActionRequestFromEnv(getenv func(string) string) (ActionRequest, error) {
 			DeviceID:  getenv(nodeaction.EnvDeviceID),
 		},
 	}
+	// A dry run unless the controller said otherwise in as many words: a
+	// missing or unreadable value must never turn into a real repair.
+	r.Target.DryRun = true
 	if dry, err := strconv.ParseBool(getenv(config.EnvDryRun)); err == nil {
 		r.Target.DryRun = dry
 	}

@@ -17,7 +17,8 @@
 //     the Job's outcome and updates the RepairActions row.
 //
 // In dry-run mode the controller creates no Job and records the action as
-// succeeded.
+// succeeded. A Job it does create carries config.EnvDryRun=false; `node-monitor
+// action` treats a missing or unreadable value as a dry run.
 package nodeaction
 
 import "github.com/ssk2/node-health/pkg/fsm"

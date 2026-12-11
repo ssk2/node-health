@@ -60,6 +60,8 @@ const (
 	DetectorJournald  = "journald"
 	DetectorSysfs     = "sysfs"
 	DetectorRasdaemon = "rasdaemon"
+	// DetectorXidInject exists only when EnvXidInjectFile is set.
+	DetectorXidInject = "xid-inject"
 )
 
 // Preflight check names (suite v1). The first four are implemented.
@@ -105,7 +107,7 @@ func (p Profile) Manifest() profile.Manifest {
 
 func (p Profile) Detectors() []profile.Detector {
 	s := p.sys()
-	return []profile.Detector{
+	ds := []profile.Detector{
 		&KmsgDetector{sys: s},
 		&SMIPoll{sys: s},
 		profile.StubDetector(DetectorDCGM),
@@ -113,6 +115,11 @@ func (p Profile) Detectors() []profile.Detector {
 		profile.StubDetector(DetectorSysfs),
 		profile.StubDetector(DetectorRasdaemon),
 	}
+	// Only where the deployment names an injection file.
+	if s.XidInjectFile != "" {
+		ds = append(ds, &XidInjectDetector{sys: s})
+	}
+	return ds
 }
 
 func (p Profile) Preflight() profile.PreflightSuite { return suite{p.sys()} }

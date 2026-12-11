@@ -39,9 +39,10 @@ hack/                   one-off scripts (k3d cluster, GKE turn-up)
 - **Single writer.** Only the controller changes machine state, cordons, taints or labels. node-monitor and preflight write events and results only.
 - **Every repair path returns through UNTESTED**, and preflight always runs there.
 - **Accelerator-specific code lives in `pkg/profile/<vendor>`.** Core packages must not import a vendor profile; they use the profile interface.
-- **Repairs are never executed for real.** On GKE the controller runs dry-run (logs and records the action). In k3d, actions are simulated against k3d containers and the fake profile.
+- **Repairs run for real; CSP cases never do.** On GKE (`values-gke.yaml`) the controller cordons, taints and drains the GPU node, reboots the VM (`NODE_HEALTH_INFRA=host`) and resets its GPU (`NODE_HEALTH_NVIDIA_ALLOW_REPAIR=true`). Still recorded only on GKE: `recreate` (a deleted Spot H100 VM may not get its capacity back) and evidence collection. In k3d, reboot and recreate act on the k3d node containers and profile actions on the fake profile. A CSP case only ever goes to the in-cluster `csp-mock`: never call the real GCE `reportHostAsFaulty`. Dry-run stays the default everywhere (`NODE_HEALTH_DRY_RUN` unset means true, and a Job without it is a dry run); each real action is switched on explicitly in an environment's values file. See "What runs for real" in the design.
+- **Never write a fake Xid to the kernel log of a GCE node.** An Xid 79 line in `/dev/kmsg` got the Spot H100 VM preempted by Compute Engine within seconds, twice. Inject with `hack/gke-inject-xid.sh`, which appends to the NVIDIA profile's injection file.
 - **Machine identity is the hardware, not the node name.** Key by machine UUID; on cloud VMs identity is the GPU serial set plus GCE physicalHost.
-- **Out of scope:** onboarding TPU/Trainium, reusable cluster-creation tooling, alerting and paging, executing real repairs, operator hold, burn-in of new hardware, Pub/Sub ingest, periodic re-testing of healthy machines, exposing the dashboard (IAP or any public endpoint).
+- **Out of scope:** onboarding TPU/Trainium, reusable cluster-creation tooling, alerting and paging, filing real CSP cases, recreating real VMs, operator hold, burn-in of new hardware, Pub/Sub ingest, periodic re-testing of healthy machines, exposing the dashboard (IAP or any public endpoint).
 
 ## Development
 
