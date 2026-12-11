@@ -39,6 +39,7 @@ type Store struct {
 	runs        map[string]map[string]store.PreflightRun
 	results     map[string][]store.PreflightResult // machine/run -> results
 	cases       map[string]store.CspCase
+	controllers map[string]store.ControllerState
 }
 
 var _ store.Store = (*Store)(nil)
@@ -60,6 +61,7 @@ func NewWithClock(now func() time.Time) *Store {
 		runs:        map[string]map[string]store.PreflightRun{},
 		results:     map[string][]store.PreflightResult{},
 		cases:       map[string]store.CspCase{},
+		controllers: map[string]store.ControllerState{},
 	}
 }
 
@@ -313,6 +315,16 @@ func (s *Store) ListCspCases(_ context.Context, f store.CaseFilter) ([]store.Csp
 	return out, nil
 }
 
+func (s *Store) GetControllerState(_ context.Context, controllerID string) (store.ControllerState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.controllers[controllerID]
+	if !ok {
+		return store.ControllerState{}, notFound("controller state", controllerID)
+	}
+	return c, nil
+}
+
 // --- NodeWriter ---
 
 func (s *Store) RegisterMachine(_ context.Context, r store.Registration) (store.Machine, error) {
@@ -550,6 +562,17 @@ func (s *Store) UpsertCspCase(_ context.Context, c store.CspCase) error {
 		return notFound("machine", c.MachineID)
 	}
 	s.cases[c.CaseID] = c
+	return nil
+}
+
+func (s *Store) SaveControllerState(_ context.Context, c store.ControllerState) error {
+	if c.ControllerID == "" {
+		return fmt.Errorf("memstore: controller state needs a controller ID")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c.UpdatedAt = s.commit()
+	s.controllers[c.ControllerID] = c
 	return nil
 }
 
