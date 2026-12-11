@@ -156,6 +156,8 @@ func TestScenarioXid63DegradedResetHealthy(t *testing.T) {
 		t.Errorf("action pod must tolerate the health taints, mount %s and get the store env: %+v", DefaultJobHostPath, job.Spec.Template.Spec)
 	case *job.Spec.BackoffLimit != 0, job.Spec.Template.Spec.RestartPolicy != corev1.RestartPolicyNever:
 		t.Errorf("action job must not retry in place")
+	case e[config.EnvDryRun] != "false": // explicit: a missing value is a dry run on the node
+		t.Fatalf("action job env = %v, want %s=false", e, config.EnvDryRun)
 	case e[nodeaction.EnvAction] != "gpu_reset", e[nodeaction.EnvActionID] != a.ActionID, e[nodeaction.EnvMachineID] != m.ID,
 		e[nodeaction.EnvDeviceID] != "gpu3", e[config.EnvNodeName] != "gpu-0", e[config.EnvProfile] != testProfile:
 		t.Errorf("env = %v", e)

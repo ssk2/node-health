@@ -101,7 +101,7 @@ type Target struct {
 	NodeName  string
 	// DeviceID narrows the action to one device where that makes sense.
 	DeviceID string
-	// DryRun records what would be done without doing it. Always set on GKE.
+	// DryRun records what would be done without doing it.
 	DryRun bool
 }
 

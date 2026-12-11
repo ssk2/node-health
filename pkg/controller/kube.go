@@ -451,6 +451,10 @@ func (k *KubeExecutor) RunNodeAction(ctx context.Context, a NodeAction) (Outcome
 			corev1.EnvVar{Name: nodeaction.EnvActionID, Value: a.ActionID},
 			corev1.EnvVar{Name: nodeaction.EnvMachineID, Value: a.Target.MachineID},
 			corev1.EnvVar{Name: nodeaction.EnvDeviceID, Value: a.DeviceID},
+			// Said outright: without it the action is a dry run. In
+			// dry-run mode this executor is not reached (DryRunExecutor
+			// creates no Job).
+			corev1.EnvVar{Name: config.EnvDryRun, Value: "false"},
 		)
 		pod.Tolerations = append(pod.Tolerations, healthTolerations()...)
 		mountHostPaths(&pod, k.cfg.JobHostPaths)

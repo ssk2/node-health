@@ -98,6 +98,7 @@ func TestActionRequestFromEnv(t *testing.T) {
 		nodeaction.EnvActionID:  "a-1",
 		nodeaction.EnvMachineID: "m-1",
 		nodeaction.EnvDeviceID:  "gpu3",
+		config.EnvDryRun:        "false",
 	}
 	r, err := ActionRequestFromEnv(env(full))
 	if err != nil {
@@ -120,12 +121,25 @@ func TestActionRequestFromEnv(t *testing.T) {
 		}
 	}
 
-	// The device is optional, and dry-run is read if the controller passes it.
+	// The device is optional.
 	delete(full, nodeaction.EnvDeviceID)
-	full[config.EnvDryRun] = "true"
-	r, err = ActionRequestFromEnv(env(full))
-	if err != nil || r.Target.DeviceID != "" || !r.Target.DryRun {
+	if r, err = ActionRequestFromEnv(env(full)); err != nil || r.Target.DeviceID != "" {
 		t.Errorf("request = %+v, %v", r, err)
+	}
+	// Only a value that reads as false makes the action real. Missing,
+	// empty or unreadable is a dry run.
+	for value, wantDry := range map[string]bool{
+		"false": false, "0": false, "FALSE": false,
+		"true": true, "1": true, "": true, "no": true, "off": true, "flase": true,
+	} {
+		full[config.EnvDryRun] = value
+		if r, err = ActionRequestFromEnv(env(full)); err != nil || r.Target.DryRun != wantDry {
+			t.Errorf("%s=%q: DryRun = %v, %v; want %v", config.EnvDryRun, value, r.Target.DryRun, err, wantDry)
+		}
+	}
+	delete(full, config.EnvDryRun)
+	if r, err = ActionRequestFromEnv(env(full)); err != nil || !r.Target.DryRun {
+		t.Errorf("no %s: DryRun = %v, %v; want a dry run", config.EnvDryRun, r.Target.DryRun, err)
 	}
 }
 

@@ -63,6 +63,7 @@ func actionEnv(overrides map[string]string) map[string]string {
 		nodeaction.EnvActionID:  "action-1",
 		nodeaction.EnvMachineID: "machine-1",
 		nodeaction.EnvDeviceID:  "gpu2",
+		config.EnvDryRun:        "false", // as the controller sets it
 	}
 	for k, v := range overrides {
 		if v == "" {
@@ -142,6 +143,18 @@ func TestActionExitBehaviour(t *testing.T) {
 		{
 			name:        "dry run does nothing and succeeds",
 			env:         map[string]string{config.EnvDryRun: "true"},
+			prepare:     func(n *fake.Node) error { return n.InjectXid(2, 63) },
+			wantPending: true,
+		},
+		{
+			name:        "no dry-run value is a dry run",
+			env:         map[string]string{config.EnvDryRun: ""},
+			prepare:     func(n *fake.Node) error { return n.InjectXid(2, 63) },
+			wantPending: true,
+		},
+		{
+			name:        "an unreadable dry-run value is a dry run",
+			env:         map[string]string{config.EnvDryRun: "no"},
 			prepare:     func(n *fake.Node) error { return n.InjectXid(2, 63) },
 			wantPending: true,
 		},
