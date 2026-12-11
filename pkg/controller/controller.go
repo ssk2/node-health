@@ -162,8 +162,12 @@ func (c *Controller) Step(ctx context.Context) error {
 	c.brakeViews = map[string]*BrakeView{}
 	var touched []string
 	seen := map[string]bool{}
+	// Read with a local cursor and publish it only once the whole scan has
+	// succeeded. If a later page fails, the next Step starts again from the
+	// saved cursor, so no event's machine is skipped.
+	cursor := c.cursor
 	for {
-		evs, next, err := c.Store.TailEvents(ctx, c.cursor, tailBatch)
+		evs, next, err := c.Store.TailEvents(ctx, cursor, tailBatch)
 		if err != nil {
 			return err
 		}
@@ -173,11 +177,12 @@ func (c *Controller) Step(ctx context.Context) error {
 				touched = append(touched, e.MachineID)
 			}
 		}
-		c.cursor = next
+		cursor = next
 		if len(evs) < tailBatch {
 			break
 		}
 	}
+	c.cursor = cursor
 	for _, id := range touched {
 		if err := c.reconcileMachine(ctx, id); err != nil {
 			c.Log.Error("reconcile failed", "machine", id, "err", err)
