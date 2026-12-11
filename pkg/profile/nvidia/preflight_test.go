@@ -493,7 +493,7 @@ func TestSuiteThroughRunner(t *testing.T) {
 		e.kmsg.old = kmsgFixture(t)[:5]
 		rep, _, _ := run(t, e, "run-default")
 		if rep.Outcome != store.PreflightError || len(rep.Errors) != 1 || rep.Errors[0].Check != CheckMatmulChecksum ||
-			!errors.Is(rep.Errors[0].Err, profile.ErrNotImplemented) || len(rep.Results) != 26 {
+			!errors.Is(rep.Errors[0].Err, profile.ErrNotImplemented) || len(rep.Results) != 27 { // 26 results and the row for the check that could not run
 			t.Errorf("report: outcome %s, errors %+v, %d results", rep.Outcome, rep.Errors, len(rep.Results))
 		}
 	})
