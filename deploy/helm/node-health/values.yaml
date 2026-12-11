@@ -38,10 +38,13 @@ spannerEmulator:
 
 controller:
   replicas: 2
-  # Record repairs without running them. Always true on GKE.
+  # Record repairs without running them. The default, so that running them
+  # is a decision each environment's values file makes.
   dryRun: true
-  # How a reboot reaches below Kubernetes: dry-run (recorded only) or k3d
-  # (restarts the k3d node's container). Ignored while dryRun is true.
+  # How a reboot reaches below Kubernetes: dry-run (recorded only), k3d
+  # (restarts the k3d node's container) or host (an orderly reboot of the
+  # real machine, asked for by a privileged Job on it). A recreate is real
+  # only with k3d. Ignored while dryRun is true.
   infra: dry-run
   # Host directories mounted into every preflight and action Job on top of
   # what the Job copies from the node-monitor pod. Unset, the controller's

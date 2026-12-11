@@ -17,6 +17,8 @@ import (
 	"github.com/ssk2/node-health/pkg/fsm"
 	"github.com/ssk2/node-health/pkg/monitor"
 	"github.com/ssk2/node-health/pkg/nodeaction"
+	"github.com/ssk2/node-health/pkg/nodeaction/reboot"
+	"github.com/ssk2/node-health/pkg/profile"
 	"github.com/ssk2/node-health/pkg/profile/fake"
 	"github.com/ssk2/node-health/pkg/store"
 	"github.com/ssk2/node-health/pkg/store/memstore"
@@ -372,5 +374,56 @@ func TestServe(t *testing.T) {
 	// The state of the machine is still what the store set at registration.
 	if m, _ := mem.GetMachine(context.Background(), m.ID); m.State != fsm.Initial || m.StateVersion != 1 {
 		t.Errorf("machine after the run = %+v", m)
+	}
+}
+
+// host-reboot in host mode reads the Node object through the cluster client
+// and reboots only a node the controller has put in REPAIRING.
+func TestHostRebootReadsTheNodeLabels(t *testing.T) {
+	cases := map[string]struct {
+		labels  map[string]string
+		allow   string
+		reboots int
+		want    string
+	}{
+		"repairing":          {map[string]string{profile.NodeLabel: "nvidia-h100-sxm-8", fsm.StateLabel: "REPAIRING"}, reboot.AllowHost, 1, "still running"},
+		"healthy":            {map[string]string{profile.NodeLabel: "nvidia-h100-sxm-8", fsm.StateLabel: "HEALTHY"}, reboot.AllowHost, 0, "want REPAIRING"},
+		"not a managed node": {map[string]string{fsm.StateLabel: "REPAIRING"}, reboot.AllowHost, 0, profile.NodeLabel},
+		"not opted in":       {map[string]string{profile.NodeLabel: "nvidia-h100-sxm-8", fsm.StateLabel: "REPAIRING"}, "", 0, reboot.EnvAllow},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "run"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			kube := monitor.NewFakeKube()
+			kube.SetNode("gke-gpu-1", "uid-1", c.labels)
+			env := map[string]string{
+				config.EnvNodeName: "gke-gpu-1", reboot.EnvPodNode: "gke-gpu-1",
+				reboot.EnvID: "act-1", reboot.EnvAllow: c.allow,
+			}
+			reboots := 0
+			var errOut bytes.Buffer
+			term := filepath.Join(dir, "termination-log")
+			code := run(context.Background(), []string{reboot.Subcommand}, deps{
+				getenv:          func(k string) string { return env[k] },
+				stdout:          io.Discard,
+				stderr:          &errOut,
+				terminationPath: term,
+				newKube:         func() (monitor.Kube, error) { return kube, nil },
+				rebootOptions: func(o reboot.Options) reboot.Options {
+					o.StateDir, o.VolatileDir = filepath.Join(dir, "state"), filepath.Join(dir, "run")
+					o.ContainerMarker = filepath.Join(dir, "no-dockerenv")
+					o.Reboot = func() error { reboots++; return nil }
+					o.Sleep = func(time.Duration) {}
+					return o
+				},
+			})
+			msg, _ := os.ReadFile(term)
+			if code != 1 || reboots != c.reboots || !strings.Contains(string(msg), c.want) {
+				t.Fatalf("code = %d, reboots = %d, termination message = %q; want 1, %d and %q", code, reboots, msg, c.reboots, c.want)
+			}
+		})
 	}
 }

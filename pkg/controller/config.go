@@ -29,7 +29,8 @@ const (
 	EnvNodeMonitorDaemonSet    = "NODE_HEALTH_NODE_MONITOR_DAEMONSET"
 	EnvNodeMonitorImage        = "NODE_HEALTH_NODE_MONITOR_IMAGE"
 	// EnvInfra selects how reboot and recreate reach below Kubernetes:
-	// "dry-run" (the default) or "k3d". Dry-run mode overrides it.
+	// "dry-run" (the default), "k3d" or "host". Dry-run mode overrides it.
+	// See NewInfra.
 	EnvInfra = "NODE_HEALTH_INFRA"
 	// EnvJobHostPaths is a comma-separated list for Config.JobHostPaths.
 	EnvJobHostPaths   = "NODE_HEALTH_JOB_HOST_PATHS"

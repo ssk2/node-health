@@ -105,19 +105,20 @@ func serve(ctx context.Context, log *slog.Logger, addr, kubeconfig string, leade
 		return err
 	}
 
-	// Repairs are never run for real unless dry-run is switched off. Even
-	// then a reboot is only performed when the k3d Infra is selected, and
-	// so is a recreate; evidence collection is always recorded only.
+	// Nothing is repaired unless dry-run is switched off. With it off,
+	// profile actions run as Jobs on the node, and reboot and recreate do
+	// what the selected Infra does (dry-run, k3d or host). Evidence
+	// collection is always recorded only, and CSP cases only ever go to the
+	// mock (cspClient).
 	dryRun := config.Bool(config.EnvDryRun, true)
 	var exec controller.Executor = controller.NewKubeExecutor(kube, st, cfg)
 	if dryRun {
 		exec = controller.NewDryRunExecutor(exec, log)
 	}
-	var infra controller.Infra = controller.NewDryRunInfra(log)
-	if kind := config.String(controller.EnvInfra, "dry-run"); !dryRun && kind == controller.InfraK3d {
-		infra = controller.NewK3dInfra(kube, st, cfg, log)
-	} else if kind != "dry-run" && kind != controller.InfraK3d {
-		return fmt.Errorf("unknown %s %q (want dry-run or %s)", controller.EnvInfra, kind, controller.InfraK3d)
+	infraKind := config.String(controller.EnvInfra, controller.InfraDryRun)
+	infra, err := controller.NewInfra(infraKind, dryRun, kube, st, cfg, log)
+	if err != nil {
+		return err
 	}
 	c, err := controller.New(cfg, controller.Deps{
 		Store: st, Kube: kube, CSP: cspc, Log: log, Executor: exec,
@@ -135,7 +136,7 @@ func serve(ctx context.Context, log *slog.Logger, addr, kubeconfig string, leade
 	srv := &http.Server{Handler: controller.Handler(func() bool { return true }), ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
-	log.Info("started", "version", stub.Version, "addr", ln.Addr().String(), "dry_run", dryRun,
+	log.Info("started", "version", stub.Version, "addr", ln.Addr().String(), "dry_run", dryRun, "infra", infraKind,
 		"controller_id", cfg.ControllerID, "namespace", cfg.Namespace, "leader_elect", leaderElect)
 
 	loop := func(ctx context.Context) {

@@ -39,22 +39,39 @@ const InfraK3d = "k3d"
 // instance group recreate it looks like to Kubernetes.
 type K3dInfra struct {
 	*DryRunInfra
-	kube  kubernetes.Interface
+	rebootJobs
 	store store.Reader
-	cfg   Config
 }
 
 var _ Infra = (*K3dInfra)(nil)
 
 // NewK3dInfra returns the k3d Infra.
 func NewK3dInfra(kube kubernetes.Interface, r store.Reader, cfg Config, log *slog.Logger) *K3dInfra {
-	return &K3dInfra{DryRunInfra: NewDryRunInfra(log), kube: kube, store: r, cfg: cfg.withDefaults()}
+	return &K3dInfra{DryRunInfra: NewDryRunInfra(log), store: r,
+		rebootJobs: rebootJobs{kube: kube, cfg: cfg.withDefaults(), allow: reboot.AllowK3d}}
+}
+
+// Reboot restarts the node's container and is done when it is back.
+func (k *K3dInfra) Reboot(ctx context.Context, t InfraTarget) (bool, error) {
+	return k.rebootJobs.Reboot(ctx, t)
+}
+
+// rebootJobs runs `node-monitor host-reboot` Jobs on nodes, in one of the
+// command's two modes (reboot.AllowK3d or reboot.AllowHost). The mode is
+// fixed when the Infra is built and passed to the command, which refuses
+// unless its own guards for that mode pass on the node.
+type rebootJobs struct {
+	kube  kubernetes.Interface
+	cfg   Config
+	allow string
 }
 
 // rebootJobName is the Job for one reboot action.
 func rebootJobName(actionID string) string { return "reboot-" + actionID }
 
-func (k *K3dInfra) Reboot(ctx context.Context, t InfraTarget) (bool, error) {
+// Reboot starts the reboot Job for the action, or reports how the one
+// already started is doing. Done means the Job saw the node come back.
+func (k *rebootJobs) Reboot(ctx context.Context, t InfraTarget) (bool, error) {
 	if k.cfg.NodeMonitorImage == "" {
 		return false, fmt.Errorf("controller: %s is not set, cannot reboot a node", EnvNodeMonitorImage)
 	}
@@ -191,12 +208,12 @@ func (k *K3dInfra) jobPodRunning(ctx context.Context, jobName string) (bool, err
 	return false, nil
 }
 
-func (k *K3dInfra) rebootJob(name string, t InfraTarget) *batchv1.Job {
+func (k *rebootJobs) rebootJob(name string, t InfraTarget) *batchv1.Job {
 	privileged := true
 	dir, hostRun := corev1.HostPathDirectoryOrCreate, corev1.HostPathDirectory
 	pod := corev1.PodSpec{
-		// The node's PID namespace, so the kernel restarts the node's
-		// container and not this pod's.
+		// The node's PID namespace, so what restarts is the node (a k3d
+		// node's container, or the real host) and not this pod.
 		HostPID: true,
 		Containers: []corev1.Container{{
 			Name:    nodeaction.ContainerName,
@@ -205,7 +222,7 @@ func (k *K3dInfra) rebootJob(name string, t InfraTarget) *batchv1.Job {
 			Env: []corev1.EnvVar{
 				{Name: config.EnvNodeName, Value: t.NodeName},
 				{Name: reboot.EnvID, Value: t.ActionID},
-				{Name: reboot.EnvAllow, Value: reboot.AllowK3d},
+				{Name: reboot.EnvAllow, Value: k.allow},
 			},
 			SecurityContext: &corev1.SecurityContext{Privileged: &privileged},
 			VolumeMounts: []corev1.VolumeMount{
@@ -219,6 +236,15 @@ func (k *K3dInfra) rebootJob(name string, t InfraTarget) *batchv1.Job {
 		},
 		// Stay on the node through the restart, whatever taints it has.
 		Tolerations: []corev1.Toleration{{Operator: corev1.TolerationOpExists}},
+	}
+	if k.allow == reboot.AllowHost {
+		// The command compares the node it is on with the node it was told
+		// to reboot, and reads that Node's labels: node-monitor's service
+		// account may read Nodes and change nothing.
+		c := &pod.Containers[0]
+		c.Env = append(c.Env, corev1.EnvVar{Name: reboot.EnvPodNode,
+			ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "spec.nodeName"}}})
+		pod.ServiceAccountName = k.cfg.NodeMonitorDaemonSet
 	}
 	pinToNode(&pod, t.NodeName)
 	labels := map[string]string{

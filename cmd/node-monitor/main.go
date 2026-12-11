@@ -50,6 +50,9 @@ type deps struct {
 	newKube         func() (monitor.Kube, error)
 	// listening is told the address the HTTP server bound, if set.
 	listening func(net.Addr)
+	// rebootOptions, if set, adjusts the host-reboot options: tests point
+	// the paths at a temp directory and replace the reboot itself.
+	rebootOptions func(reboot.Options) reboot.Options
 }
 
 func main() {
@@ -206,20 +209,46 @@ func runAction(ctx context.Context, d deps) int {
 	return 0
 }
 
-// runReboot implements `node-monitor host-reboot`: restart a k3d node from
-// a Job on it. See pkg/nodeaction/reboot for the guards.
+// runReboot implements `node-monitor host-reboot`: restart the node from a
+// Job on it. See pkg/nodeaction/reboot for the two modes and their guards.
 func runReboot(d deps) int {
 	node := d.getenv(config.EnvNodeName)
-	o := reboot.FromEnv(node)
+	o := reboot.FromEnv(d.getenv, node)
+	if d.rebootOptions != nil {
+		o = d.rebootOptions(o)
+	}
+	var kube monitor.Kube
+	connect := func() (monitor.Kube, error) {
+		if kube != nil {
+			return kube, nil
+		}
+		var err error
+		kube, err = d.newKube()
+		return kube, err
+	}
+	if o.Allow == reboot.AllowHost {
+		// A real host is only rebooted while its Node object says the
+		// controller is repairing it.
+		o.NodeLabels = func() (map[string]string, error) {
+			k, err := connect()
+			if err != nil {
+				return nil, err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			n, err := k.Node(ctx, node)
+			return n.Labels, err
+		}
+	}
 	if old := d.getenv(reboot.EnvWaitNodeUID); old != "" {
 		// A recreate: wait for the controller to delete the Node object.
-		kube, err := d.newKube()
+		k, err := connect()
 		if err != nil {
 			fmt.Fprintf(d.stderr, "%s %s: %v\n", name, reboot.Subcommand, err)
 			return 1
 		}
 		uid := func() (string, bool, error) {
-			n, err := kube.Node(context.Background(), node)
+			n, err := k.Node(context.Background(), node)
 			if apierrors.IsNotFound(err) {
 				return "", false, nil
 			}
