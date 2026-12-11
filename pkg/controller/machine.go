@@ -143,7 +143,10 @@ func (c *Controller) reconcileOnce(ctx context.Context, m store.Machine) (bool, 
 					c.Log.Info("skipped node write: attachment check failed", "machine", m.ID, "node", nv.target.NodeName, "err", err)
 					return false, nil
 				}
-				c.Log.Warn("could not mirror state to the node; will retry", "machine", m.ID, "node", nv.target.NodeName, "err", err)
+				// Stop here. Going on would let a repair start on a node that
+				// may still be schedulable: the drain could find it idle while
+				// the scheduler is free to place new pods on it.
+				return false, fmt.Errorf("mirroring %s to node %s: %w", m.State, nv.target.NodeName, err)
 			}
 		}
 
