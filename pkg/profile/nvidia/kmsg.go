@@ -45,12 +45,19 @@ func (d DeviceKmsg) Open(fromStart bool) (KmsgReader, error) { return openKmsg(s
 
 // Record is one parsed /dev/kmsg record.
 type Record struct {
+	// Priority is the syslog priority: facility*8 + level.
 	Priority int
 	Seq      int64
 	// Since is the record's timestamp: time since boot.
 	Since   time.Duration
 	Message string
 }
+
+// FromKernel reports whether the kernel itself logged the record (facility
+// kern, 0), as the NVIDIA driver does. A line a process writes to /dev/kmsg
+// never has that facility: the kernel files it under user (1) unless the
+// writer names another, and it does not let a writer claim kern.
+func (r Record) FromKernel() bool { return r.Priority>>3 == 0 }
 
 // ParseRecord parses "<prio>,<seq>,<usec>,<flags>[,...];<message>". Lines
 // after the first (" KEY=value" continuation lines) are dropped.
@@ -72,6 +79,13 @@ func ParseRecord(rec string) (Record, bool) {
 	}
 	return Record{Priority: prio, Seq: seq, Since: time.Duration(usec) * time.Microsecond, Message: strings.TrimRight(msg, "\r ")}, true
 }
+
+// AttrKmsgOrigin is set, to KmsgOriginUserspace, on an event made from a
+// kernel log record that the kernel did not log itself.
+const (
+	AttrKmsgOrigin      = "kmsg_origin"
+	KmsgOriginUserspace = "userspace"
+)
 
 // KmsgDetector tails the kernel log and turns each NVRM: Xid line into an
 // event through pkg/profile/xid, in the shape the fake profile's injector
@@ -147,6 +161,12 @@ func (s *System) xidEvent(rec string) (events.Event, bool) {
 	}
 	if dev, ok := s.Registered().DeviceFor("", l.PCIBusID); ok {
 		ev.DeviceID = dev
+	}
+	// An Xid line a process wrote to /dev/kmsg (hack/gke-inject-xid.sh does,
+	// to exercise the loop on real hardware) is acted on like the driver's
+	// own, and the event says where it came from.
+	if !r.FromKernel() {
+		ev.Attributes[AttrKmsgOrigin] = KmsgOriginUserspace
 	}
 	if l.HasPID {
 		ev.Attributes["pid"] = l.PID
