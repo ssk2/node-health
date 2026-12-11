@@ -6,6 +6,7 @@ Test bed, delivery order and infrastructure turn-up for the design in [DESIGN.md
 
 The k3d test bed runs the real controller, Spanner emulator, dashboard and CSP mock unchanged. Only the node side is faked: a `fake-h100-8` accelerator profile gives each k3d agent 8 synthetic GPUs with stable serials, and its detectors read from a per-node fault injector instead of kmsg and DCGM.
 
+- **Fake hardware identity.** k3d nodes have no serials, so the fake profile writes an identity file (host serial and 8 GPU serials) to the node's own filesystem on first start, and node-monitor reads it through a `hostPath` mount. It survives a container restart and goes away with the container on recreate. The fault injector deletes it to simulate a host replacement. Serials are never derived from the node name, which can survive a recreate.
 - **Fault injection.** `nhctl inject <node> xid 79 --gpu 3` writes synthetic `NVRM: Xid` lines and counter changes that flow through the same parsing and dedupe code as production.
 - **Actions are real where they can be.** `reboot` restarts the k3d agent container (new boot ID, node goes NotReady then Ready). `recreate` deletes the agent and adds a fresh one with new serials. `gpu_reset` clears the fake GPU's injected state.
 - **Fake preflight** honours injected faults (e.g. a planted SDC flag fails the checksum test) so UNTESTED paths are exercised.
@@ -22,7 +23,7 @@ Run it with `make demo` (about 5 minutes): create a 1-server, 4-agent cluster; i
 ## Delivery order
 
 1. [x] Agree the design doc (schema, actions, open questions).
-2. Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
+2. [x] Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
 3. Parallel worktrees: node-monitor and fake profile; controller (FSM, policy, actions); Spanner store and migrations; dashboard; CSP mock and preflight.
 4. k3d test bed and demo script.
 5. GKE integration: one GPU node, real Spanner, real NVIDIA profile, dashboard behind IAP.
@@ -34,8 +35,9 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 
 ### Local (k3d)
 
-- [ ] Install k3d, kubectl and helm; script a 1-server, 4-agent cluster with the GPU-pool taint and profile labels on agents
-- [ ] Local image registry wired into k3d
+- [ ] Install k3d, kubectl and helm (helm still to install)
+- [x] Script a 1-server, 4-agent cluster with the GPU-pool taint and profile labels on agents (`hack/k3d-up.sh`, `make k3d-up`)
+- [x] Local image registry wired into k3d (`node-health-registry`, host port 5111)
 - [ ] Spanner emulator Deployment, schema applied on startup
 - [ ] Helm install of the stack with the `fake-h100-8` profile
 

@@ -1,0 +1,54 @@
+# Images are <registry>/<component>:<tag>, one per binary under cmd/.
+image:
+  registry: node-health-registry:5000
+  tag: dev
+  pullPolicy: IfNotPresent
+
+# Accelerator profile for the GPU pool. Nodes carry it as the label
+# nodehealth.mirendil.io/profile. fake-h100-8 for k3d, nvidia-h100-sxm-8 on GKE.
+profile: fake-h100-8
+
+spanner:
+  project: node-health
+  instance: node-health
+  database: node-health-db
+  # Set to host:port to use an emulator you run yourself. Leave empty for real
+  # Spanner, or enable spannerEmulator below.
+  emulatorHost: ""
+
+# In-cluster Spanner emulator, for k3d only.
+spannerEmulator:
+  enabled: false
+  image: gcr.io/cloud-spanner-emulator/emulator:latest
+
+controller:
+  replicas: 2
+  # Record repairs without running them. Always true on GKE.
+  dryRun: true
+  resources: {}
+
+nodeMonitor:
+  # Needs /dev/kmsg, hostPID and the DCGM socket on real GPU nodes.
+  privileged: true
+  resources: {}
+
+dash:
+  replicas: 1
+  service:
+    type: ClusterIP
+    port: 80
+  resources: {}
+
+csp:
+  # mock or gcp.
+  provider: mock
+
+cspMock:
+  enabled: true
+  resources: {}
+
+# Policy rules shipped as a ConfigMap, one key per profile. The files live in
+# files/policy/ and are copied from pkg/policy/rules by `make sync-policy`.
+policy:
+  # Which file the controller loads for the GPU pool's profile.
+  file: nvidia-h100-sxm-8.yaml

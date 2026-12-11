@@ -1,0 +1,55 @@
+{{- $c := dict "ctx" . "name" "node-monitor" }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-monitor
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+    app.kubernetes.io/name: {{ $c.name }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "node-health.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "node-health.selector" $c | nindent 8 }}
+    spec:
+      serviceAccountName: node-monitor
+      hostPID: true
+      # Run on every node of a GPU pool, whatever its health state.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nodehealth.mirendil.io/profile
+                    operator: Exists
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: node-monitor
+          image: {{ include "node-health.image" $c }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            privileged: {{ .Values.nodeMonitor.privileged }}
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef: { fieldPath: spec.nodeName }
+            - name: NODE_HEALTH_PROFILE
+              value: {{ .Values.profile | quote }}
+            {{- include "node-health.spannerEnv" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          {{- include "node-health.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.nodeMonitor.resources | nindent 12 }}
+          volumeMounts:
+            - { name: kmsg, mountPath: /dev/kmsg, readOnly: true }
+            - { name: sys, mountPath: /host/sys, readOnly: true }
+      volumes:
+        - name: kmsg
+          hostPath: { path: /dev/kmsg }
+        - name: sys
+          hostPath: { path: /sys }
