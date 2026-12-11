@@ -8,7 +8,8 @@
 // kernel log source, a metadata source, a clock), so the logic is tested
 // with fakes and the fixtures under testdata/.
 //
-// What is real: the inventory and the kmsg and smi-poll detectors. What is
+// What is real: the inventory, the kmsg and smi-poll detectors, and the
+// inventory, row_remap_ecc, driver and xid_clean preflight checks. What is
 // still a stub
 // is named in Detectors, Preflight and Actions below and returns
 // profile.ErrNotImplemented.
@@ -108,9 +109,7 @@ func (p Profile) Detectors() []profile.Detector {
 	}
 }
 
-func (p Profile) Preflight() profile.PreflightSuite {
-	return profile.StubSuite(SuiteVersion, DefaultChecks...)
-}
+func (p Profile) Preflight() profile.PreflightSuite { return suite{p.sys()} }
 
 func (p Profile) Actions() []profile.Action {
 	return []profile.Action{
