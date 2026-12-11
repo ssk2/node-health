@@ -440,6 +440,8 @@ CREATE CHANGE STREAM HealthStream FOR HealthEvents, PreflightRuns, CspCases;
 
 **Controller state.** The controller saves its event cursor, a heartbeat and the fleet brake's status in `ControllerState` as it works. After a restart it resumes from the cursor, reading `HealthEvents` in ingest order through `EventsByIngest`. Events written in one commit share a commit timestamp, so the cursor is the triple (ingested\_at, machine\_id, event\_id). The dashboard shows the heartbeat age and the brake, which is how a stopped controller or a tripped brake becomes visible without alerting.
 
+**Migrations.** The DDL above is `pkg/store/schema/0001_init.sql`; later changes are added as further numbered files. A binary started with `NODE_HEALTH_STORE_MIGRATE=true` applies the files a database does not have yet and records each by name in a `SchemaMigrations` table, which it creates itself. On the Spanner emulator it also creates the instance and database.
+
 **Recidivism** is a query, not a table: repair cycles per machine (and per GPU serial through `DevicesBySerial`) over 30 and 90 days, where a cycle is a HEALTHY to QUARANTINED transition. If the dashboard needs it fast at fleet scale we add a nightly rollup table.
 
 ## Preflight and scheduling
