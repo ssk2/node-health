@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 )
 
@@ -17,6 +18,7 @@ const (
 	OpXid         = "xid"          // log an Xid on a GPU
 	OpSDC         = "sdc"          // plant silent data corruption on a GPU
 	OpMissing     = "missing"      // take a GPU out of the inventory
+	OpComponent   = "component"    // plant a fault in the component preflight suite
 	OpClear       = "clear"        // remove every injected fault
 	OpNewIdentity = "new-identity" // simulate a host replacement
 	OpStatus      = "status"       // print the identity and injected state
@@ -27,7 +29,10 @@ type InjectRequest struct {
 	Op  string
 	Xid int64 // OpXid
 	GPU int   // OpXid, OpSDC, OpMissing
-	// Unset reverses OpSDC or OpMissing instead of applying it.
+	// Fault is the OpComponent fault, "<check>:<device>[:<kind>]", as the
+	// component preflight binary's --inject-fault takes it.
+	Fault string
+	// Unset reverses OpSDC, OpMissing or OpComponent instead of applying it.
 	Unset bool
 }
 
@@ -41,12 +46,20 @@ func (r InjectRequest) Validate() error {
 		return checkGPU(r.GPU)
 	case OpSDC, OpMissing:
 		return checkGPU(r.GPU)
+	case OpComponent:
+		if !componentFault.MatchString(r.Fault) {
+			return fmt.Errorf("fake: component fault %q is not <check>:<device>[:<kind>], e.g. memory_pattern:*", r.Fault)
+		}
+		return nil
 	case OpClear, OpNewIdentity, OpStatus:
 		return nil
 	}
-	return fmt.Errorf("fake: unknown injection %q (want %s, %s, %s, %s, %s or %s)",
-		r.Op, OpXid, OpSDC, OpMissing, OpClear, OpNewIdentity, OpStatus)
+	return fmt.Errorf("fake: unknown injection %q (want %s, %s, %s, %s, %s, %s or %s)",
+		r.Op, OpXid, OpSDC, OpMissing, OpComponent, OpClear, OpNewIdentity, OpStatus)
 }
+
+// componentFault is the shape of a fault spec. The binary checks the names.
+var componentFault = regexp.MustCompile(`^[a-z0-9_]+:(\*|[a-z]+[0-9]+)(:[a-z]+(:[0-9]+)?)?$`)
 
 // Args returns the arguments after `node-monitor fake-inject` that
 // ParseInject turns back into r.
@@ -57,6 +70,11 @@ func (r InjectRequest) Args() []string {
 		out = []string{OpXid, strconv.FormatInt(r.Xid, 10), "--gpu", strconv.Itoa(r.GPU)}
 	case OpSDC, OpMissing:
 		out = []string{r.Op, "--gpu", strconv.Itoa(r.GPU)}
+		if r.Unset {
+			out = append(out, "--unset")
+		}
+	case OpComponent:
+		out = []string{r.Op, r.Fault}
 		if r.Unset {
 			out = append(out, "--unset")
 		}
@@ -71,6 +89,7 @@ func (r InjectRequest) Args() []string {
 //	xid <n> --gpu <i>
 //	sdc --gpu <i> [--unset]
 //	missing --gpu <i> [--unset]
+//	component <check>:<device>[:<kind>] [--unset]
 //	clear | new-identity | status
 //
 // Flags may come before or after the positional arguments.
@@ -107,6 +126,13 @@ func ParseInject(args []string) (InjectRequest, error) {
 		}
 		r.Xid = n
 	}
+	if r.Op == OpComponent {
+		wantPos = 2
+		if len(pos) < 2 {
+			return InjectRequest{}, fmt.Errorf("fake: %s needs a fault, e.g. memory_pattern:*", OpComponent)
+		}
+		r.Fault = pos[1]
+	}
 	if len(pos) > wantPos {
 		return InjectRequest{}, fmt.Errorf("fake: unexpected argument %q", pos[wantPos])
 	}
@@ -118,8 +144,8 @@ func ParseInject(args []string) (InjectRequest, error) {
 	default:
 		r.GPU = 0
 	}
-	if r.Unset && r.Op != OpSDC && r.Op != OpMissing {
-		return InjectRequest{}, fmt.Errorf("fake: --unset only applies to %s and %s", OpSDC, OpMissing)
+	if r.Unset && r.Op != OpSDC && r.Op != OpMissing && r.Op != OpComponent {
+		return InjectRequest{}, fmt.Errorf("fake: --unset only applies to %s, %s and %s", OpSDC, OpMissing, OpComponent)
 	}
 	return r, r.Validate()
 }
@@ -146,6 +172,11 @@ func (n *Node) Apply(r InjectRequest, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "%s missing: %v\n", DeviceID(r.GPU), !r.Unset)
+	case OpComponent:
+		if err := n.SetComponentFault(r.Fault, !r.Unset); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "component fault %s: %v\n", r.Fault, !r.Unset)
 	case OpClear:
 		if err := n.Clear(); err != nil {
 			return err

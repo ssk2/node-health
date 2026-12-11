@@ -98,3 +98,10 @@ func (p Profile) Inventory(ctx context.Context, nodeName string) (store.Registra
 func (Profile) FollowOn(e events.Event) bool {
 	return e.Xid != nil && xid.Lookup(*e.Xid).FollowOn
 }
+
+// ComponentFaults returns the faults planted in the component preflight
+// suite (component.FaultSource).
+func (p Profile) ComponentFaults() ([]string, error) {
+	s, err := p.node().State()
+	return s.ComponentFaults, err
+}
