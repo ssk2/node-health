@@ -8,7 +8,7 @@ metadata:
   name: spanner-emulator
   labels:
     {{- include "node-health.labels" . | nindent 4 }}
-    {{- include "node-health.selector" $c | nindent 4 }}
+    app.kubernetes.io/name: {{ $c.name }}
 spec:
   replicas: 1
   strategy:

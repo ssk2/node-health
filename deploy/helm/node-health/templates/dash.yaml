@@ -5,7 +5,7 @@ metadata:
   name: node-health-dash
   labels:
     {{- include "node-health.labels" . | nindent 4 }}
-    {{- include "node-health.selector" $c | nindent 4 }}
+    app.kubernetes.io/name: {{ $c.name }}
 spec:
   replicas: {{ .Values.dash.replicas }}
   selector:
