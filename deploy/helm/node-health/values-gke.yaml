@@ -84,6 +84,14 @@ nodeMonitor:
     - name: NODE_HEALTH_NVIDIA_XID_INJECT_FILE
       value: /var/lib/node-health/nvidia/injected-xids
 
+policy:
+  # The GPU pool here is one machine, and the brake never allows less than
+  # one machine per window. With the default hour, the second fault of the
+  # demo (the one that should climb the ladder to the CSP) would be held for
+  # the rest of the hour. A short window keeps the brake in the path without
+  # stalling a one-node demo; a real pool keeps the default (5% per hour).
+  fleetBrake: { maxPercent: 100, window: 1m }
+
 dash:
   replicas: 1
   # Reached with kubectl port-forward; no public endpoint.
