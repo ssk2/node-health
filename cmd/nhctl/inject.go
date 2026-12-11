@@ -40,7 +40,7 @@ type injection struct {
 func parseInject(args []string) (injection, error) {
 	fs := flag.NewFlagSet("inject", flag.ContinueOnError)
 	gpu := fs.Int("gpu", -1, "GPU index, 0..7")
-	unset := fs.Bool("unset", false, "remove the fault instead of planting it (sdc, missing)")
+	unset := fs.Bool("unset", false, "remove the fault instead of planting it (sdc, missing, component)")
 	var k kubectlOptions
 	fs.StringVar(&k.Bin, "kubectl", "kubectl", "kubectl binary")
 	fs.StringVar(&k.Context, "context", "", "kubeconfig context")

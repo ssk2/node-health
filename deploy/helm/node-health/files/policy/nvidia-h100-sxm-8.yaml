@@ -28,6 +28,57 @@ rules:
     ladder:
       - { action: reboot, max: 1, window: 168h }
       - { action: csp_report, reason: SILENT_DATA_CORRUPTION }
+  # Component preflight (extended suite). Wrong answers from a CPU core,
+  # memory or the scratch disk are not fixed by a reboot, so they go straight
+  # to the provider. A slow component gets one reboot first.
+  - name: component-cpu-digest
+    match: { signature: "preflight:cpu_digest_mismatch" }
+    state: QUARANTINED
+    ladder:
+      - { action: csp_report, reason: SILENT_DATA_CORRUPTION }
+  - name: component-cpu-known-answer
+    match: { signature: "preflight:cpu_known_answer_mismatch" }
+    state: QUARANTINED
+    ladder:
+      - { action: csp_report, reason: SILENT_DATA_CORRUPTION }
+  - name: component-cpu-disagreement
+    match: { signature: "preflight:cpu_digest_disagreement" }
+    state: QUARANTINED
+    ladder:
+      - { action: csp_report, reason: SILENT_DATA_CORRUPTION }
+  - name: component-memory-miscompare
+    match: { signature: "preflight:memory_miscompare" }
+    state: QUARANTINED
+    ladder:
+      - { action: csp_report, reason: SILENT_DATA_CORRUPTION }
+  - name: component-storage-miscompare
+    match: { signature: "preflight:storage_miscompare" }
+    state: QUARANTINED
+    ladder:
+      - { action: csp_report, reason: SILENT_DATA_CORRUPTION }
+  - name: component-storage-io-error
+    match: { signature: "preflight:storage_io_error" }
+    state: QUARANTINED
+    ladder:
+      - { action: csp_report, reason: PERFORMANCE }
+  - name: component-cpu-slow
+    match: { signature: "preflight:cpu_core_slow" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }
+      - { action: csp_report, reason: PERFORMANCE }
+  - name: component-memory-slow
+    match: { signature: "preflight:memory_bandwidth_low" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }
+      - { action: csp_report, reason: PERFORMANCE }
+  - name: component-storage-slow
+    match: { signature: "preflight:storage_throughput_low" }
+    state: QUARANTINED
+    ladder:
+      - { action: reboot, max: 1, window: 168h }
+      - { action: csp_report, reason: PERFORMANCE }
   - name: node-software-unhealthy   # kubelet, containerd, PLEG
     match: { signature: "host:kubelet_unhealthy" }
     state: QUARANTINED

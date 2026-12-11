@@ -10,6 +10,8 @@ import (
 
 	"github.com/ssk2/node-health/pkg/config"
 	"github.com/ssk2/node-health/pkg/policy"
+	"github.com/ssk2/node-health/pkg/preflight"
+	"github.com/ssk2/node-health/pkg/preflight/component"
 	"github.com/ssk2/node-health/pkg/profile"
 )
 
@@ -179,7 +181,9 @@ func ConfigFromEnv() (Config, error) {
 		PollInterval:            envDuration(EnvPollInterval),
 		ResyncInterval:          envDuration(EnvResyncInterval),
 	}
-	for _, name := range []string{config.EnvStore, config.EnvSpannerDatabase, config.EnvSpannerEmulatorHost} {
+	// The store, and which preflight suite to run and how big.
+	forward := append([]string{config.EnvStore, config.EnvSpannerDatabase, config.EnvSpannerEmulatorHost, preflight.EnvSuite}, component.Env()...)
+	for _, name := range forward {
 		if v := os.Getenv(name); v != "" {
 			c.JobEnv = append(c.JobEnv, corev1.EnvVar{Name: name, Value: v})
 		}

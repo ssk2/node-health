@@ -646,6 +646,10 @@ func TestParseInject(t *testing.T) {
 		{[]string{"sdc", "--gpu", "5"}, InjectRequest{Op: OpSDC, GPU: 5}, true},
 		{[]string{"sdc", "--gpu", "5", "--unset"}, InjectRequest{Op: OpSDC, GPU: 5, Unset: true}, true},
 		{[]string{"missing", "--gpu", "7"}, InjectRequest{Op: OpMissing, GPU: 7}, true},
+		{[]string{"component", "memory_pattern:*"}, InjectRequest{Op: OpComponent, Fault: "memory_pattern:*"}, true},
+		{[]string{"component", "cpu_compute:cpu3:slow", "--unset"}, InjectRequest{Op: OpComponent, Fault: "cpu_compute:cpu3:slow", Unset: true}, true},
+		{[]string{"component"}, InjectRequest{}, false},
+		{[]string{"component", "not a fault"}, InjectRequest{}, false},
 		{[]string{"clear"}, InjectRequest{Op: OpClear}, true},
 		{[]string{"new-identity"}, InjectRequest{Op: OpNewIdentity}, true},
 		{[]string{"status"}, InjectRequest{Op: OpStatus}, true},
@@ -769,4 +773,35 @@ func TestFollowOn(t *testing.T) {
 	if !p.FollowOn(x(45)) || p.FollowOn(x(79)) || p.FollowOn(events.Event{}) {
 		t.Error("only Xid 45 is a follow-on")
 	}
+}
+
+func TestComponentFaults(t *testing.T) {
+	n := Open(t.TempDir())
+	p := Profile{Node: n}
+	apply := func(args ...string) {
+		t.Helper()
+		r, err := ParseInject(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := n.Apply(r, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(faults ...string) {
+		t.Helper()
+		got, err := p.ComponentFaults()
+		if err != nil || strings.Join(got, ",") != strings.Join(faults, ",") {
+			t.Fatalf("faults = %v, %v; want %v", got, err, faults)
+		}
+	}
+	want()
+	apply("component", "memory_pattern:*")
+	apply("component", "cpu_compute:cpu3:slow")
+	apply("component", "memory_pattern:*") // planting twice is one fault
+	want("cpu_compute:cpu3:slow", "memory_pattern:*")
+	apply("component", "cpu_compute:cpu3:slow", "--unset")
+	want("memory_pattern:*")
+	apply("clear")
+	want()
 }

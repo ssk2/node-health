@@ -14,8 +14,12 @@ type State struct {
 	GPUs []GPUState `json:"gpus"`
 	// Resets counts gpu_reset runs, so a test or the demo can see one
 	// happened.
-	Resets    int64     `json:"resets"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Resets int64 `json:"resets"`
+	// ComponentFaults are faults planted in the component preflight suite,
+	// as its --inject-fault specs. They stay until cleared: no repair fixes
+	// a bad core or DIMM.
+	ComponentFaults []string  `json:"component_faults,omitempty"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // GPUState is the injected state of one GPU.
@@ -229,4 +233,22 @@ func kernelLine(at time.Time, pciBusID string, gpu int, xidNum int64) string {
 		return prefix + ", pid=4242, name=python3, " + text
 	}
 	return prefix + ", pid='<unknown>', name=<unknown>, " + text
+}
+
+// SetComponentFault plants (or with on false removes) a component preflight
+// fault.
+func (n *Node) SetComponentFault(spec string, on bool) error {
+	return n.update(func(s *State) error {
+		kept := s.ComponentFaults[:0]
+		for _, f := range s.ComponentFaults {
+			if f != spec {
+				kept = append(kept, f)
+			}
+		}
+		if on {
+			kept = append(kept, spec)
+		}
+		s.ComponentFaults = kept
+		return nil
+	})
 }
