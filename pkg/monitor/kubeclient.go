@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,6 +38,8 @@ func NewClientKubeFromEnv() (*ClientKube, error) {
 			return nil, fmt.Errorf("monitor: no in-cluster config and no kubeconfig: %w", err)
 		}
 	}
+	// Calls are made from the event loop; never let one hang it.
+	cfg.Timeout = 10 * time.Second
 	c, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("monitor: %w", err)

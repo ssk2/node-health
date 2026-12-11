@@ -48,6 +48,7 @@ const (
 	DefaultMaxBatch          = 500
 	DefaultMaxQueue          = 50000
 	DefaultDetectorRestart   = 5 * time.Second
+	DefaultOpTimeout         = 15 * time.Second
 )
 
 // Options configures an Engine. Profile, NodeName, Store and Kube are
@@ -92,6 +93,9 @@ type Options struct {
 	MaxQueue int
 	// DetectorRestart is the pause before a failed detector is run again.
 	DetectorRestart time.Duration
+	// OpTimeout bounds the store and Kubernetes calls of one Register,
+	// Observe or Tick, so a hung API cannot stall the loop for good.
+	OpTimeout time.Duration
 }
 
 func (o *Options) setDefaults() error {
@@ -135,6 +139,7 @@ func (o *Options) setDefaults() error {
 	def(&o.RetryMax, DefaultRetryMax)
 	def(&o.TickInterval, DefaultTickInterval)
 	def(&o.DetectorRestart, DefaultDetectorRestart)
+	def(&o.OpTimeout, DefaultOpTimeout)
 	if o.RetryMax < o.RetryMin {
 		o.RetryMax = o.RetryMin
 	}
@@ -230,6 +235,8 @@ func (e *Engine) MachineID() string {
 func (e *Engine) Register(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, e.o.OpTimeout)
+	defer cancel()
 	return e.registerLocked(ctx, nil)
 }
 
@@ -315,6 +322,8 @@ func gpuCount(r store.Registration) int {
 func (e *Engine) Observe(ctx context.Context, ev events.Event) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, e.o.OpTimeout)
+	defer cancel()
 	e.Metrics.Signals.Add(1)
 	if e.machineID == "" {
 		// Detectors start after registration, so this is a caller's bug.
@@ -355,6 +364,8 @@ func (e *Engine) workloadsLocked(ctx context.Context, now time.Time) []events.Wo
 func (e *Engine) Tick(ctx context.Context) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, e.o.OpTimeout)
+	defer cancel()
 	now := e.o.Now()
 
 	if e.machineID == "" {
