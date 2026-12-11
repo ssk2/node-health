@@ -1,0 +1,100 @@
+{{define "content"}}
+{{if .Err}}{{template "error" .Err}}{{else}}{{with .Data}}
+<h1>Fleet <span class="muted">{{.Total.Live}} live {{if eq .Total.Live 1}}machine{{else}}machines{{end}}</span></h1>
+
+<div class="tiles">
+  {{range .Total.Counts}}
+  <div class="tile state-{{.State}}{{if not .Count}} zero{{end}}">
+    <div class="tile-count">{{.Count}}</div>
+    <div class="tile-label">{{.State}}</div>
+  </div>
+  {{end}}
+</div>
+
+{{if or .OverSLO .NeedsHuman}}
+<p class="attention">
+  {{if .NeedsHuman}}<span class="flag flag-human">{{.NeedsHuman}} need a human</span>{{end}}
+  {{if .OverSLO}}<span class="flag flag-slo">{{.OverSLO}} over SLO</span>{{end}}
+</p>
+{{end}}
+
+<h2>Machines</h2>
+{{if .Live}}
+{{$sort := .Sort}}
+<table class="grid machines">
+  <thead><tr>
+    <th><a href="/?sort=node"{{if eq $sort "node"}} class="sorted"{{end}}>Node</a></th>
+    <th>Machine</th>
+    <th>Profile</th>
+    <th>Zone</th>
+    <th><a href="/?sort=state"{{if eq $sort "state"}} class="sorted"{{end}}>State</a></th>
+    <th class="num"><a href="/?sort=time"{{if eq $sort "time"}} class="sorted"{{end}}>In state</a></th>
+    <th class="num"><a href="/?sort=heartbeat"{{if eq $sort "heartbeat"}} class="sorted"{{end}}>Heartbeat</a></th>
+  </tr></thead>
+  <tbody>
+  {{range .Live}}
+  <tr{{if or .NeedsHuman .OverSLO}} class="flagged"{{end}}>
+    <td><a href="/machines/{{.ID}}">{{if .NodeName}}{{.NodeName}}{{else}}no node{{end}}</a></td>
+    <td class="mono"><a href="/machines/{{.ID}}">{{.ShortID}}</a></td>
+    <td>{{.Profile}}</td>
+    <td>{{.Zone}}</td>
+    <td>{{template "state" .State}}{{template "flags" .}}</td>
+    <td class="num" title="since {{.StateSince}}">{{.InState}}</td>
+    <td class="num">{{if eq .Heartbeat "never"}}never{{else}}{{.Heartbeat}} ago{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">{{if .Retired}}No live machines: every machine on record is retired.{{else}}No machines have registered yet. A machine appears here when node-monitor first reports its hardware.{{end}}</p>
+{{end}}
+
+<h2>By profile and zone</h2>
+{{if .Pools}}
+<table class="grid counts">
+  <thead><tr>
+    <th>Profile</th><th>Zone</th>
+    {{range .Total.Counts}}<th class="num">{{template "state" .State}}</th>{{end}}
+    <th class="num">Live</th>
+  </tr></thead>
+  <tbody>
+  {{range .Pools}}
+  <tr>
+    <td>{{.Profile}}</td><td>{{if .Zone}}{{.Zone}}{{else}}<span class="muted">none</span>{{end}}</td>
+    {{range .Counts}}<td class="num{{if not .Count}} zero{{end}}">{{.Count}}</td>{{end}}
+    <td class="num">{{.Live}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+  <tfoot><tr>
+    <td colspan="2">All</td>
+    {{range .Total.Counts}}<td class="num{{if not .Count}} zero{{end}}">{{.Count}}</td>{{end}}
+    <td class="num">{{.Total.Live}}</td>
+  </tr></tfoot>
+</table>
+{{else}}
+<p class="empty">No pools yet.</p>
+{{end}}
+
+{{if .Retired}}
+<details id="retired" class="retired">
+  <summary>Retired machines ({{len .Retired}})</summary>
+  <table class="grid machines">
+    <thead><tr><th>Last node</th><th>Machine</th><th>Profile</th><th>Zone</th><th>State</th><th class="num">Retired</th></tr></thead>
+    <tbody>
+    {{range .Retired}}
+    <tr>
+      <td><a href="/machines/{{.ID}}">{{if .NodeName}}{{.NodeName}}{{else}}no node{{end}}</a></td>
+      <td class="mono"><a href="/machines/{{.ID}}">{{.ShortID}}</a></td>
+      <td>{{.Profile}}</td>
+      <td>{{.Zone}}</td>
+      <td>{{template "state" .State}}</td>
+      <td class="num" title="{{.StateSince}}">{{.InState}} ago</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+</details>
+{{end}}
+{{end}}{{end}}
+{{end}}

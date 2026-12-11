@@ -1,6 +1,8 @@
-# Images are <registry>/<component>:<tag>, one per binary under cmd/.
+# One image holds every binary under cmd/; each workload picks its own with
+# `command`. Built by `make image`.
 image:
   registry: node-health-registry:5000
+  name: node-health
   tag: dev
   pullPolicy: IfNotPresent
 
@@ -15,6 +17,8 @@ spanner:
   # Set to host:port to use an emulator you run yourself. Leave empty for real
   # Spanner, or enable spannerEmulator below.
   emulatorHost: ""
+  # Run a Job that applies the schema. Needs DDL rights on real Spanner.
+  migrate: false
 
 # In-cluster Spanner emulator, for k3d only.
 spannerEmulator:
@@ -30,6 +34,10 @@ controller:
 nodeMonitor:
   # Needs /dev/kmsg, hostPID and the DCGM socket on real GPU nodes.
   privileged: true
+  # Extra flags, e.g. ["--dedupe-window=5s"].
+  args: []
+  # Where a fake profile keeps its identity and injected faults on the node.
+  fakeDir: /var/lib/node-health/fake
   resources: {}
 
 dash:
@@ -52,3 +60,6 @@ cspMock:
 policy:
   # Which file the controller loads for the GPU pool's profile.
   file: nvidia-h100-sxm-8.yaml
+  # Override the fleet brake (default: 5% of a pool per hour), e.g.
+  # { maxPercent: 50, window: 15m }.
+  fleetBrake: {}

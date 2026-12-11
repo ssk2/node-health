@@ -1,0 +1,7 @@
+.git
+.claude
+bin
+*.md
+docs
+deploy
+hack

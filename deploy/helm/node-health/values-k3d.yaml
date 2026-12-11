@@ -1,0 +1,27 @@
+# Overrides for the local k3d test bed (hack/k3d-up.sh, `make deploy`).
+profile: fake-h100-8
+image:
+  registry: node-health-registry:5000
+  name: node-health
+  tag: dev
+  pullPolicy: Always
+spannerEmulator:
+  enabled: true
+controller:
+  replicas: 1
+  # k3d repairs are simulated against the agent containers, so run them.
+  dryRun: false
+csp:
+  provider: mock
+spanner:
+  migrate: true
+nodeMonitor:
+  # Nothing in the fake profile needs host access beyond its own directory.
+  privileged: false
+  # A short dedupe window so an injected fault shows up in seconds.
+  args: ["--dedupe-window=5s"]
+policy:
+  # 5% of a 4-node pool rounds down to one machine an hour, which would hold
+  # the second demo scenario. Two machines per 15 minutes lets single faults
+  # through and still trips when three nodes fail at once.
+  fleetBrake: { maxPercent: 50, window: 15m }

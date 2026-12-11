@@ -23,6 +23,9 @@ const (
 	// EnvSpannerEmulatorHost is host:port of a Spanner emulator. The Spanner
 	// client library reads it by itself.
 	EnvSpannerEmulatorHost = "SPANNER_EMULATOR_HOST"
+	// EnvStoreMigrate, when true, makes a binary apply the schema before it
+	// opens the Spanner store.
+	EnvStoreMigrate = "NODE_HEALTH_STORE_MIGRATE"
 
 	// EnvControllerID names the controller deployment in ControllerState,
 	// one per cluster.

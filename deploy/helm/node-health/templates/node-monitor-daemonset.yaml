@@ -29,7 +29,12 @@ spec:
         - operator: Exists
       containers:
         - name: node-monitor
-          image: {{ include "node-health.image" $c }}
+          image: {{ include "node-health.image" . }}
+          command: ["node-monitor"]
+          {{- with .Values.nodeMonitor.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             privileged: {{ .Values.nodeMonitor.privileged }}
@@ -48,8 +53,17 @@ spec:
           volumeMounts:
             - { name: kmsg, mountPath: /dev/kmsg, readOnly: true }
             - { name: sys, mountPath: /host/sys, readOnly: true }
+            {{- if hasPrefix "fake-" .Values.profile }}
+            - { name: fake, mountPath: {{ .Values.nodeMonitor.fakeDir }} }
+            {{- end }}
       volumes:
         - name: kmsg
           hostPath: { path: /dev/kmsg }
         - name: sys
           hostPath: { path: /sys }
+        {{- if hasPrefix "fake-" .Values.profile }}
+        # The fake profile's identity and injected faults live on the node, so
+        # they outlive the pod and are shared with preflight and action Jobs.
+        - name: fake
+          hostPath: { path: {{ .Values.nodeMonitor.fakeDir }}, type: DirectoryOrCreate }
+        {{- end }}

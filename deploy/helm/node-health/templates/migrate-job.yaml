@@ -1,0 +1,30 @@
+{{- if .Values.spanner.migrate }}
+# Applies the schema, then lists machines to prove the store opens. One place
+# runs the migration: two pods migrating an empty database at once collide.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: node-health-migrate
+  labels:
+    {{- include "node-health.labels" . | nindent 4 }}
+    app.kubernetes.io/name: migrate
+spec:
+  backoffLimit: 20
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: OnFailure
+      affinity:
+        {{- include "node-health.controlPlaneAffinity" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "node-health.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["nhctl", "machines"]
+          env:
+            - name: NODE_HEALTH_STORE_MIGRATE
+              value: "true"
+            {{- include "node-health.spannerEnv" . | nindent 12 }}
+{{- end }}
