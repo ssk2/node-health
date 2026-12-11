@@ -1,0 +1,25 @@
+# Kernel log lines as the NVIDIA driver writes them, one per line, in the
+# forms node-monitor has to read: bare, dmesg, /dev/kmsg and journald.
+# Lines starting with # are comments. Expected results are in parse_test.go.
+NVRM: Xid (PCI:0000:3b:00): 79, pid=1234, name=python, GPU has fallen off the bus.
+[1205433.481293] NVRM: Xid (PCI:0000:3b:00): 79, pid='<unknown>', name=<unknown>, GPU has fallen off the bus.
+4,1532,1205433481293,-;NVRM: Xid (PCI:0000:86:00): 63, pid='<unknown>', name=<unknown>, Row Remapper: New row marked for remapping, reset gpu to activate.
+Dec 10 16:05:27 gke-a3-pool-x7k2 kernel: [1205440.102938] NVRM: Xid (PCI:0000:af:00): 64, pid='<unknown>', name=<unknown>, Row Remapper: Failed to remap row in bank 3.
+2026-12-10T16:05:27.123456-08:00 k3d-agent-0 kernel: NVRM: Xid (PCI:0000:18:00): 48, pid=88123, name=python3, An uncorrectable double bit error (DBE) has been detected on GPU in the framebuffer at physAddr 0x3f812a000 partition 5, subpartition 0.
+[  812.004411] NVRM: Xid (PCI:0000:5e:00): 13, pid=2345, name=python3, Graphics SM Warp Exception on (GPC 0, TPC 1, SM 0): Out Of Range Address
+[  812.004423] NVRM: Xid (PCI:0000:5e:00): 31, pid=2345, name=python3, Ch 00000013, intr 10000000. MMU Fault: ENGINE GRAPHICS GPCCLIENT_T1_0 faulted @ 0x7f2a_1c000000. Fault is of type FAULT_PDE ACCESS_TYPE_VIRT_READ
+[  812.104423] NVRM: Xid (PCI:0000:5e:00): 45, pid=2345, name=python3, Ch 00000013
+[ 3391.774105] NVRM: Xid (PCI:0000:d8:00): 74, pid='<unknown>', name=<unknown>, NVLink: fatal error detected on link 2(0x10000, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+[ 4410.220018] NVRM: Xid (PCI:0000:3B:00): 119, pid=9912, name=nvidia-smi, Timeout after 6s of waiting for RPC response from GPU0 GSP! Expected function 76 (GSP_RM_CONTROL) (0x20800a4c 0x4).
+[ 4410.330018] NVRM: Xid (PCI:0000:3b:00): 154, GPU recovery action changed from 0x0 (None) to 0x2 (Node Reboot Required)
+[ 5120.000117] NVRM: Xid (PCI:0000:18:00): 94, pid=4410, name=trainer, Contained: SBE (0x0000000000000000 0x0000000000000000)
+[ 5121.000117] NVRM: Xid (PCI:0000:18:00): 95, pid=4410, name=trainer, Uncontained: LTC TAG (0x2,0x0). physAddr: 0x2d0a54c80 RST: Yes, D-RST: No
+[ 6000.000001] NVRM: Xid (PCI:0000:86:00): 43, pid=771, name=python, Ch 00000008
+[ 6000.500001] NVRM: Xid (PCI:0000:86:00): 79, GPU has fallen off the bus.
+[ 6100.000000] NVRM: Xid (PCI:0000:86:00): 92
+[ 6200.000000] NVRM: Xid (PCI:0000:86:00): 62, pid='<unknown>', name=<unknown>, 2059c4e8 00000000 00000000 2037d1bc 2037d3a6 2037d222 2037d1e8 203db5f6
+# Not Xid lines: these must be ignored.
+[ 6300.000000] NVRM: GPU at PCI:0000:86:00: GPU-5d1e4a3b-0c2f-4d8e-9a71-3f6b2c8d9e10
+[ 6300.000001] NVRM: GPU Board Serial Number: 1654922006511
+[ 6301.000000] nvidia-nvswitch2: SXid (PCI:0000:c4:00.0): 24007, Fatal, Link 28 sourcetrack timeout error (First)
+[ 6302.000000] mce: [Hardware Error]: Machine check events logged
