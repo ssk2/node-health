@@ -12,6 +12,7 @@ import (
 
 	"github.com/ssk2/node-health/pkg/config"
 	"github.com/ssk2/node-health/pkg/preflight"
+	"github.com/ssk2/node-health/pkg/preflight/component"
 	"github.com/ssk2/node-health/pkg/profile"
 	"github.com/ssk2/node-health/pkg/store"
 )
@@ -90,6 +91,9 @@ type Options struct {
 	// OpenStore opens the store; storeopen.FromEnv in the binary. Main
 	// closes it.
 	OpenStore func(context.Context) (store.Store, error)
+	// Component runs the component preflight binary; nil runs the real
+	// one. Tests set it.
+	Component component.Runner
 	// Stdout gets the --version line; Stderr gets usage and the JSON log.
 	Stdout, Stderr io.Writer
 }
@@ -139,6 +143,18 @@ func Main(ctx context.Context, o Options) int {
 		log.Error("unknown profile", "err", err)
 		return ExitUsage
 	}
+	switch suite := o.Getenv(preflight.EnvSuite); suite {
+	case "", preflight.SuiteFast:
+	case preflight.SuiteExtended:
+		if p, err = extend(p, o); err != nil {
+			log.Error("bad environment", "err", err)
+			return ExitUsage
+		}
+	default:
+		log.Error("bad environment", "err", fmt.Sprintf("%s is %q; want %s or %s",
+			preflight.EnvSuite, suite, preflight.SuiteFast, preflight.SuiteExtended))
+		return ExitUsage
+	}
 	s, err := o.OpenStore(ctx)
 	if err != nil {
 		log.Error("open store failed", "err", err)
@@ -162,4 +178,29 @@ func Main(ctx context.Context, o Options) int {
 	code := ExitCode(rep.Outcome, err)
 	log.Info("exiting", "result", rep.Outcome, "code", code)
 	return code
+}
+
+// extended is a profile whose preflight is its own suite followed by the
+// component stressors.
+type extended struct {
+	profile.Profile
+	suite profile.PreflightSuite
+}
+
+func (e extended) Preflight() profile.PreflightSuite { return e.suite }
+
+// extend adds the component suite to p. A profile that can plant component
+// faults (the fake one) has them passed to the stressors.
+func extend(p profile.Profile, o Options) (profile.Profile, error) {
+	cfg, names, err := component.FromEnv(o.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Runner = o.Component
+	if src, ok := p.(component.FaultSource); ok {
+		if cfg.InjectFaults, err = src.ComponentFaults(); err != nil {
+			return nil, fmt.Errorf("reading injected component faults: %w", err)
+		}
+	}
+	return extended{Profile: p, suite: component.Extend(p.Preflight(), cfg, names...)}, nil
 }

@@ -30,6 +30,9 @@ import (
 const (
 	EnvMachineID = "NODE_HEALTH_MACHINE_ID"
 	EnvRunID     = "NODE_HEALTH_RUN_ID"
+	// EnvSuite selects the suite. Unset or SuiteFast is the profile's own
+	// suite; SuiteExtended adds the component stressors after it.
+	EnvSuite = "NODE_HEALTH_PREFLIGHT_SUITE"
 	// EnvTrigger is a store.PreflightTrigger: NEW, POST_REPAIR, PERIODIC or
 	// MANUAL.
 	EnvTrigger = "NODE_HEALTH_PREFLIGHT_TRIGGER"
@@ -51,3 +54,9 @@ func JobName(runID string) string { return "preflight-" + runID }
 func FailureSignature(failure string) events.Signature {
 	return events.PreflightSignature(failure)
 }
+
+// Values of EnvSuite.
+const (
+	SuiteFast     = "fast"
+	SuiteExtended = "extended"
+)
