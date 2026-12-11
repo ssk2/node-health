@@ -26,6 +26,9 @@ const (
 	EnvPreflightServiceAccount = "NODE_HEALTH_PREFLIGHT_SERVICE_ACCOUNT"
 	EnvNodeMonitorDaemonSet    = "NODE_HEALTH_NODE_MONITOR_DAEMONSET"
 	EnvNodeMonitorImage        = "NODE_HEALTH_NODE_MONITOR_IMAGE"
+	// EnvInfra selects how reboot and recreate reach below Kubernetes:
+	// "dry-run" (the default) or "k3d". Dry-run mode overrides it.
+	EnvInfra = "NODE_HEALTH_INFRA"
 	// EnvJobHostPaths is a comma-separated list for Config.JobHostPaths.
 	EnvJobHostPaths   = "NODE_HEALTH_JOB_HOST_PATHS"
 	EnvPollInterval   = "NODE_HEALTH_POLL_INTERVAL"
