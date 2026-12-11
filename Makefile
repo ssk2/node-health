@@ -14,17 +14,41 @@ KUBECTL := kubectl --context k3d-$(CLUSTER)
 HELM := $(shell command -v helm 2>/dev/null || echo "docker run --rm -v $(CURDIR)/deploy/helm:/charts alpine/helm:3.16.4")
 CHART_REF := $(if $(shell command -v helm 2>/dev/null),$(CHART),/charts/node-health)
 
-.PHONY: all build test lint fmt sync-policy helm-lint k3d-up k3d-down clean image image-push render deploy undeploy demo dash
+# The component preflight suite (preflight-rs/) is Rust. It is built and tested
+# in the Rust image, so no local toolchain is needed; keep the version in step
+# with the Dockerfile.
+RUST_IMAGE ?= rust:1.100-alpine
+CARGO_RUN := docker run --rm -v $(CURDIR)/preflight-rs:/src -w /src -e CARGO_HOME=/src/target/cargo-home $(RUST_IMAGE)
+COMPONENT_BIN := preflight-rs/target/release/node-component-preflight
+
+.PHONY: all build test lint fmt sync-policy helm-lint k3d-up k3d-down clean image image-push render deploy undeploy demo dash rs-test rs-build component-integration
 
 all: lint test build
 
-## build: compile every binary under cmd/ into bin/
+## build: compile every Go binary under cmd/ into bin/ (the Rust binary: make rs-build)
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BIN)/ ./cmd/...
 
-## test: run all tests (no network or GPUs needed)
+## test: run all Go tests (no network, GPUs, Rust or Docker needed)
+# The Rust crate is not tested here: that is `make rs-test`, which needs
+# Docker. The adapter test that runs the real binary skips unless it finds
+# one; `make component-integration` runs it.
 test:
 	go test ./...
+
+## rs-test: cargo fmt --check, clippy and tests of preflight-rs, in Docker
+rs-test:
+	$(CARGO_RUN) sh -c 'rustup component add rustfmt clippy >/dev/null 2>&1 && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked'
+
+## rs-build: build the static (musl) node-component-preflight for Linux, in Docker
+rs-build:
+	$(CARGO_RUN) cargo build --locked --release
+	@ls -l $(COMPONENT_BIN)
+
+## component-integration: run the Go adapter against the real Rust binary, in Docker
+component-integration: rs-build
+	docker run --rm -v $(CURDIR):/src -w /src -e NODE_HEALTH_COMPONENT_PREFLIGHT=/src/$(COMPONENT_BIN) \
+		golang:1.27 go test -count=1 -run Integration -v ./pkg/preflight/component/
 
 ## lint: gofmt and go vet, plus golangci-lint and helm lint when installed
 lint:
@@ -89,4 +113,4 @@ dash:
 	$(KUBECTL) -n $(NAMESPACE) port-forward svc/node-health-dash 8088:80
 
 clean:
-	rm -rf $(BIN)
+	rm -rf $(BIN) preflight-rs/target
