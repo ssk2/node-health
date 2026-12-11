@@ -1,0 +1,10 @@
+<section id="cover" class="dark" data-transition="fade">
+<div class="spacer"></div>
+<p class="eyebrow">Design review · H100 fleets</p>
+<h1>Node health,<br>closed loop</h1>
+<div class="cover-rule"></div>
+<p class="lede">Detect GPU and host faults, keep every machine in an explicit state, escalate through repairs, and hand bad hardware back to the cloud provider.</p>
+<div class="spacer"></div>
+<p class="mono" style="font-size:24px;">Sunil Shah · December 2026</p>
+<aside>Framing: this is a closed-loop system for 8x H100 HGX nodes on Kubernetes. Detect on the node, record against stable hardware IDs in Spanner, drive each machine through a state machine, escalate to the CSP when local repair fails. Every repair decision is a pure function of event history, so it can be replayed and audited.</aside>
+</section>

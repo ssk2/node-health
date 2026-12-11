@@ -1,0 +1,15 @@
+<section id="userq">
+<p class="eyebrow">Closing the loop · user quarantine</p>
+<h2>User reports use the same pipeline</h2>
+<div class="grid3" style="gap:24px;">
+<div class="card"><p class="tag">1 · report</p><h3>Three entry points</h3><p><span class="mono">nhctl quarantine</span>, a dashboard button, or an HTTP endpoint so training frameworks report NCCL timeouts, stragglers and loss spikes themselves.</p></div>
+<div class="card"><p class="tag">2 · same policy</p><h3>Just another event</h3><p>Signature <span class="mono">user:reported</span>, with reporter and job ID. Fleet brake, audit trail and single writer all still apply.</p></div>
+<div class="card"><p class="tag">3 · ladder</p><h3>Look harder</h3><p>Soft by default: finish the job, collect evidence, run extended preflight. A fault found hands over to its rule.</p></div>
+</div>
+<div class="spacer"></div>
+<div class="grid2">
+<div class="bar"><h3>No fault found</h3><p>Back to UNTESTED with a mark. A second report within 30 days goes to the CSP.</p></div>
+<div class="bar"><h3>Guardrails</h3><p>RBAC, a required reason, per-user rate limits, and reports per user on the dashboard.</p></div>
+</div>
+<aside>Example: nhctl quarantine node-17 --reason "loss spikes on rank 37" --job 1234. Reporters choose soft (slow or suspect: DEGRADED, finish the current job, then extended preflight) or hard (broken: QUARANTINED now). Extended preflight is DCGM level 3 plus the component suite. The second-report rule goes to csp_report with reason PERFORMANCE or SILENT_DATA_CORRUPTION, because a machine users keep flagging is evidence even if our checks are blind to it.</aside>
+</section>
