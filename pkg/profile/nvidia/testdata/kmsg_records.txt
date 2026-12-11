@@ -1,0 +1,19 @@
+# /dev/kmsg records, one per read. A line starting with a space continues the
+# record above it. Lines starting with # are comments.
+6,0,0,-;Linux version 6.6.56+ (builder@localhost) (Chromium OS 17.0 clang) #1 SMP PREEMPT_DYNAMIC
+6,1201,14238112,-;nvidia: loading out-of-tree module taints kernel.
+ SUBSYSTEM=module
+4,1210,14401377,-;NVRM: loading NVIDIA UNIX x86_64 Kernel Module  550.90.07  Fri May 31 09:35:42 UTC 2024
+6,1498,1205433001000,-;NVRM: GPU at PCI:0000:3b:00: GPU-5d1e4a32-0c2f-4d8e-9a71-3f6b2c8d9e12
+ SUBSYSTEM=pci
+ DEVICE=+pci:0000:3b:00.0
+6,1499,1205433001010,-;NVRM: GPU Board Serial Number: 1654922006585
+4,1532,1205433481293,-;NVRM: Xid (PCI:0000:3b:00): 79, pid='<unknown>', name=<unknown>, GPU has fallen off the bus.
+ SUBSYSTEM=pci
+ DEVICE=+pci:0000:3b:00.0
+4,1533,1205433481400,-;NVRM: Xid (PCI:0000:86:00): 63, pid='<unknown>', name=<unknown>, Row Remapper: New row marked for remapping, reset gpu to activate.
+4,1534,1205440000000,-;NVRM: Xid (PCI:0000:5e:00): 31, pid=2345, name=python3, Ch 00000013, intr 10000000. MMU Fault: ENGINE GRAPHICS GPCCLIENT_T1_0 faulted @ 0x7f2a_1c000000. Fault is of type FAULT_PDE ACCESS_TYPE_VIRT_READ
+4,1535,1205440100000,-;NVRM: Xid (PCI:0000:5e:00): 45, pid=2345, name=python3, Ch 00000013
+4,1536,1205450000000,-;NVRM: Xid (PCI:0000:3b:00): 154, GPU recovery action changed from 0x0 (None) to 0x2 (Node Reboot Required)
+2,1537,1205460000000,-;mce: [Hardware Error]: Machine check events logged
+4,1538,1205470000000,-;NVRM: Xid (PCI:0000:01:00): 79, pid='<unknown>', name=<unknown>, GPU has fallen off the bus.

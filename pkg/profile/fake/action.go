@@ -19,17 +19,11 @@ type gpuReset struct{ node *Node }
 
 func (gpuReset) Name() policy.Action { return ActionGPUReset }
 
-// checkTarget validates the target. An empty target is refused with
-// profile.ErrNotImplemented.
-//
-// TODO(contract): pkg/profile/all's TestProfiles still asserts that every
-// action of every profile returns ErrNotImplemented for a zero Target ("stubs
-// say so"). The real callers (`node-monitor action`, the controller) always
-// name the node, so refusing a zero Target this way costs nothing and keeps
-// that test passing until it is narrowed to profiles that are still stubs.
+// checkTarget validates the target. An empty target is refused: the real
+// callers (`node-monitor action`, the controller) always name the node.
 func (a gpuReset) checkTarget(t profile.Target) (gpu int, hasGPU bool, err error) {
 	if t.NodeName == "" && t.MachineID == "" {
-		return 0, false, fmt.Errorf("fake: %s without a target node or machine: %w", ActionGPUReset, profile.ErrNotImplemented)
+		return 0, false, fmt.Errorf("fake: %s without a target node or machine", ActionGPUReset)
 	}
 	if t.DeviceID == "" {
 		return 0, false, nil
