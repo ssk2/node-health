@@ -27,7 +27,7 @@ func ddl(t *testing.T) []string {
 func TestSchemaObjects(t *testing.T) {
 	want := map[string][]string{
 		"TABLE":         {"Machines", "NodeAttachments", "Devices", "HealthEvents", "StateTransitions", "RepairActions", "PreflightRuns", "PreflightResults", "CspCases", "ControllerState"},
-		"INDEX":         {"MachinesByState", "MachinesByInstance", "MachinesBySerial", "AttachmentsByMachine", "AttachmentsByInstance", "DevicesBySerial", "EventsBySignature", "CasesByMachine", "OpenCases"},
+		"INDEX":         {"MachinesByIdentity", "MachinesByState", "MachinesByInstance", "MachinesBySerial", "AttachmentsByMachine", "AttachmentsByInstance", "DevicesBySerial", "EventsBySignature", "EventsByIngest", "CasesByMachine", "OpenCases"},
 		"CHANGE STREAM": {"HealthStream"},
 	}
 	re := regexp.MustCompile(`^CREATE (?:UNIQUE )?(?:NULL_FILTERED )?(TABLE|INDEX|CHANGE STREAM) (\w+)`)
@@ -53,7 +53,8 @@ func TestSchemaObjects(t *testing.T) {
 // TestInstanceIsUniqueOnlyWhileAttached guards the hardware-replacement
 // path: a repaired host keeps its instance ID and node name on new hardware,
 // so Machines must accept a second row for them. Only the current mapping in
-// NodeAttachments is unique.
+// NodeAttachments is unique. Machines is unique on the hardware identity and
+// on nothing else.
 func TestInstanceIsUniqueOnlyWhileAttached(t *testing.T) {
 	unique := map[string]string{} // index name -> "Table(columns)"
 	re := regexp.MustCompile(`^CREATE UNIQUE (?:NULL_FILTERED )?INDEX (\w+) ON (\w+\([^)]*\))`)
@@ -63,6 +64,7 @@ func TestInstanceIsUniqueOnlyWhileAttached(t *testing.T) {
 		}
 	}
 	want := map[string]string{
+		"MachinesByIdentity":    "Machines(identity_key)",
 		"AttachmentsByMachine":  "NodeAttachments(machine_id)",
 		"AttachmentsByInstance": "NodeAttachments(csp, csp_instance_id)",
 	}
