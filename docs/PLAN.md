@@ -24,10 +24,25 @@ Run it with `make demo` (about 5 minutes): create a 1-server, 4-agent cluster; i
 
 1. [x] Agree the design doc (schema, actions, open questions).
 2. [x] Scaffolding on one branch: Go monorepo (`cmd/` per component, `pkg/fsm`, `pkg/policy`, `pkg/store`, `pkg/profile/{nvidia,fake}`, `pkg/csp`), schema DDL, shared event types, Helm chart, k3d bootstrap. Contracts land first so parallel work does not drift.
-3. Parallel worktrees: node-monitor and fake profile; controller (FSM, policy, actions); Spanner store and migrations; dashboard; CSP mock and preflight.
-4. k3d test bed and demo script.
+3. [x] Parallel worktrees: node-monitor and fake profile; controller (FSM, policy, actions); Spanner store and migrations; dashboard; CSP mock and preflight.
+4. [x] k3d test bed and demo script (`make demo`, `hack/demo.sh`). Reboot and recreate are still recorded, not performed.
 5. GKE integration: one GPU node, real Spanner, real NVIDIA profile, dashboard behind IAP.
 6. Stretch: component preflight suite; recidivism and CSP case tabs; user quarantine and the analysis agent (user quarantine is cheap and could move earlier).
+
+## Follow-ups
+
+Known gaps to fix, found while building. None blocks the k3d demo.
+
+### Dashboard queries do not scale
+
+The dashboard works through `store.Reader` as it stands, which has no fleet-wide queries, so two pages issue one query per machine on every refresh. That is fine for four nodes and wrong for a real fleet.
+
+- [ ] Signals page: add a fleet-wide event query to the store (events since a time, or better a server-side count grouped by signature, device and time bucket) and use it in place of `ListEvents` per machine. The 7-day window is the first to hurt.
+- [ ] Fleet page: get each machine's latest repair action in one query (or keep a needs-human flag on `Machines`, written by the controller) in place of `ListRepairActions` per machine every 5 seconds.
+- [ ] Machine page: fetch failed preflight results for a machine in one query, and add limits to `ListRepairActions` and `ListCspCases`.
+- [ ] Add each new method to `pkg/store/storetest`, memstore and the Spanner store together.
+- [ ] Use stale reads for the dashboard (the design says 10 seconds); `store.Reader` has no way to ask for them yet.
+- [ ] Run the dashboard against real Cloud Spanner. It has run against the emulator in k3d, which says nothing about query cost.
 
 ## Infrastructure turn-up
 
@@ -38,8 +53,8 @@ These are one-off scripts in `hack/`, not reusable cluster tooling (out of scope
 - [ ] Install k3d, kubectl and helm (helm still to install)
 - [x] Script a 1-server, 4-agent cluster with the GPU-pool taint and profile labels on agents (`hack/k3d-up.sh`, `make k3d-up`)
 - [x] Local image registry wired into k3d (`node-health-registry`, host port 5111)
-- [ ] Spanner emulator Deployment, schema applied on startup
-- [ ] Helm install of the stack with the `fake-h100-8` profile
+- [x] Spanner emulator Deployment, schema applied by a Job on `make deploy`
+- [x] Install of the stack with the `fake-h100-8` profile (`make deploy` renders the chart and applies it)
 
 ### GCP (integration)
 
