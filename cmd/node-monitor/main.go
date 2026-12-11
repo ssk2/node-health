@@ -29,6 +29,7 @@ import (
 	"github.com/ssk2/node-health/pkg/config"
 	"github.com/ssk2/node-health/pkg/monitor"
 	"github.com/ssk2/node-health/pkg/nodeaction"
+	"github.com/ssk2/node-health/pkg/nodeaction/reboot"
 	"github.com/ssk2/node-health/pkg/profile"
 	_ "github.com/ssk2/node-health/pkg/profile/all"
 	"github.com/ssk2/node-health/pkg/profile/fake"
@@ -77,6 +78,8 @@ func run(ctx context.Context, args []string, d deps) int {
 			return runAction(ctx, d)
 		case fake.InjectSubcommand:
 			return runInject(args[1:], d)
+		case reboot.Subcommand:
+			return runReboot(d)
 		}
 	}
 	return serve(ctx, args, d)
@@ -199,6 +202,18 @@ func runAction(ctx context.Context, d deps) int {
 	}
 	fmt.Fprintf(d.stdout, "%s on %s succeeded (action %s, machine %s)\n",
 		req.Action, req.Target.NodeName, req.ActionID, req.Target.MachineID)
+	return 0
+}
+
+// runReboot implements `node-monitor host-reboot`: restart a k3d node from
+// a Job on it. See pkg/nodeaction/reboot for the guards.
+func runReboot(d deps) int {
+	if err := reboot.Run(reboot.FromEnv(d.getenv(config.EnvNodeName))); err != nil {
+		fmt.Fprintf(d.stderr, "%s %s: %v\n", name, reboot.Subcommand, err)
+		writeTermination(d, err.Error())
+		return 1
+	}
+	fmt.Fprintf(d.stdout, "%s: node %s has restarted\n", reboot.Subcommand, d.getenv(config.EnvNodeName))
 	return 0
 }
 

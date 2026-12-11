@@ -154,11 +154,14 @@ func newHarness(t *testing.T) *harness {
 
 // newController builds a fresh controller over the same store and cluster,
 // as a restart would.
-func (h *harness) newController() {
+func (h *harness) newController() { h.t.Helper(); h.newControllerWith(h.infra) }
+
+// newControllerWith builds the controller with a chosen Infra.
+func (h *harness) newControllerWith(infra Infra) {
 	h.t.Helper()
 	c, err := New(h.cfg, Deps{
 		Store: h.store, Kube: h.kube, CSP: h.csp, Clock: h.clock,
-		Executor: NewKubeExecutor(h.kube, h.store, h.cfg), Infra: h.infra, Evidence: h.evid,
+		Executor: NewKubeExecutor(h.kube, h.store, h.cfg), Infra: infra, Evidence: h.evid,
 	})
 	if err != nil {
 		h.t.Fatal(err)

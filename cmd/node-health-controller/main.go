@@ -106,16 +106,22 @@ func serve(ctx context.Context, log *slog.Logger, addr, kubeconfig string, leade
 	}
 
 	// Repairs are never run for real unless dry-run is switched off. Even
-	// then reboot, recreate and evidence collection only have dry-run
-	// implementations until the k3d ones land.
+	// then a reboot is only performed when the k3d Infra is selected, and
+	// recreate and evidence collection are always recorded only.
 	dryRun := config.Bool(config.EnvDryRun, true)
 	var exec controller.Executor = controller.NewKubeExecutor(kube, st, cfg)
 	if dryRun {
 		exec = controller.NewDryRunExecutor(exec, log)
 	}
+	var infra controller.Infra = controller.NewDryRunInfra(log)
+	if kind := config.String(controller.EnvInfra, "dry-run"); !dryRun && kind == controller.InfraK3d {
+		infra = controller.NewK3dInfra(kube, cfg, log)
+	} else if kind != "dry-run" && kind != controller.InfraK3d {
+		return fmt.Errorf("unknown %s %q (want dry-run or %s)", controller.EnvInfra, kind, controller.InfraK3d)
+	}
 	c, err := controller.New(cfg, controller.Deps{
 		Store: st, Kube: kube, CSP: cspc, Log: log, Executor: exec,
-		Infra: controller.NewDryRunInfra(log), Evidence: controller.NewDryRunEvidence(log),
+		Infra: infra, Evidence: controller.NewDryRunEvidence(log),
 	})
 	if err != nil {
 		return err

@@ -11,6 +11,7 @@ controller:
   replicas: 1
   # k3d repairs are simulated against the agent containers, so run them.
   dryRun: false
+  infra: k3d
 csp:
   provider: mock
 spanner:
