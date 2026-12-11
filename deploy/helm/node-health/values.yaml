@@ -60,3 +60,6 @@ cspMock:
 policy:
   # Which file the controller loads for the GPU pool's profile.
   file: nvidia-h100-sxm-8.yaml
+  # Override the fleet brake (default: 5% of a pool per hour), e.g.
+  # { maxPercent: 50, window: 15m }.
+  fleetBrake: {}
