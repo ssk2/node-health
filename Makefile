@@ -14,7 +14,7 @@ KUBECTL := kubectl --context k3d-$(CLUSTER)
 HELM := $(shell command -v helm 2>/dev/null || echo "docker run --rm -v $(CURDIR)/deploy/helm:/charts alpine/helm:3.16.4")
 CHART_REF := $(if $(shell command -v helm 2>/dev/null),$(CHART),/charts/node-health)
 
-.PHONY: all build test lint fmt sync-policy helm-lint k3d-up k3d-down clean image image-push render deploy undeploy
+.PHONY: all build test lint fmt sync-policy helm-lint k3d-up k3d-down clean image image-push render deploy undeploy demo dash
 
 all: lint test build
 
@@ -76,6 +76,16 @@ deploy: image-push
 ## undeploy: remove the stack from the k3d cluster
 undeploy:
 	$(KUBECTL) delete namespace $(NAMESPACE) --ignore-not-found
+
+## demo: fresh k3d cluster with the stack deployed and every node tested
+demo: k3d-down k3d-up deploy
+	go build -o bin/nhctl ./cmd/nhctl
+	hack/demo.sh 1
+	@echo "Now: make dash (in another terminal), then hack/demo.sh 2, 3, 3b, 4"
+
+## dash: forward the dashboard to http://localhost:8088
+dash:
+	$(KUBECTL) -n $(NAMESPACE) port-forward svc/node-health-dash 8088:80
 
 clean:
 	rm -rf $(BIN)
