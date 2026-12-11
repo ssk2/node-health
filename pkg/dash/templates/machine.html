@@ -1,0 +1,108 @@
+{{define "content"}}
+{{if .Err}}{{template "error" .Err}}{{else}}{{with .Data}}
+<p class="crumb"><a href="/">Fleet</a> / machine</p>
+<h1>{{if .Attached}}{{.NodeName}}{{else}}Machine {{.ShortID}}{{end}}
+  {{template "state" .State}}
+  <span class="muted">for {{.InState}}</span>{{template "flags" .}}
+</h1>
+
+{{if .NeedsHuman}}
+<div class="alert alert-human" role="status"><strong>Needs a human.</strong> The latest repair action for this machine is <code>notify</code>: the escalation ladder has run out and automation has stopped.</div>
+{{end}}
+{{if .Displaced}}
+<div class="alert alert-warn" role="status"><strong>Displaced.</strong> Node {{.NodeName}} now runs different hardware. The controller will retire this machine.</div>
+{{end}}
+
+<dl class="identity">
+  <div><dt>Node</dt><dd>{{if .Attached}}{{.NodeName}}{{else}}no node attached{{if .NodeName}} <span class="muted">(last ran as {{.NodeName}})</span>{{end}}{{end}}</dd></div>
+  <div><dt>Machine ID</dt><dd class="mono">{{.ID}}</dd></div>
+  <div><dt>Profile</dt><dd>{{.Profile}}</dd></div>
+  <div><dt>State</dt><dd>{{.State}} since {{.StateSince}}</dd></div>
+  <div><dt>Host serial</dt><dd class="mono">{{if .HostSerial}}{{.HostSerial}}{{else}}<span class="muted">none</span>{{end}}</dd></div>
+  <div><dt>CSP instance</dt><dd class="mono">{{if .CSPInstanceID}}{{.CSP}} / {{.CSPInstanceID}}{{else}}<span class="muted">none</span>{{end}}</dd></div>
+  <div><dt>Physical host</dt><dd class="mono">{{if .CSPPhysicalHost}}{{.CSPPhysicalHost}}{{else}}<span class="muted">none</span>{{end}}</dd></div>
+  <div><dt>Zone</dt><dd>{{if .Zone}}{{.Zone}}{{else}}<span class="muted">none</span>{{end}}</dd></div>
+  <div><dt>Topology group</dt><dd class="mono">{{if .TopologyGroup}}{{.TopologyGroup}}{{else}}<span class="muted">none</span>{{end}}</dd></div>
+  <div><dt>First seen</dt><dd>{{.FirstSeen}}</dd></div>
+  <div><dt>Last heartbeat</dt><dd>{{if eq .Heartbeat "never"}}never{{else}}{{.Heartbeat}} ago{{end}}</dd></div>
+</dl>
+
+{{if .Cases}}
+<h2>CSP cases</h2>
+<table class="grid">
+  {{template "casehead"}}
+  <tbody>{{template "caserows" .Cases}}</tbody>
+</table>
+{{end}}
+
+<h2>Timeline <span class="muted">newest first</span></h2>
+{{if .Timeline}}
+<table class="grid timeline">
+  <thead><tr><th>When</th><th>Kind</th><th>What happened</th></tr></thead>
+  <tbody>
+  {{range .Timeline}}
+  <tr class="row-{{.Kind}}">
+    <td class="when" title="{{.Time}}">{{.Ago}} ago<div class="sub">{{.Time}}</div></td>
+    <td><span class="kind kind-{{.Kind}}">{{.Kind}}</span></td>
+    <td>
+    {{if eq .Kind "event"}}
+      <span class="mono strong">{{.Signature}}</span>
+      <span class="badge sev-{{.Severity}}">{{.Severity}}</span>
+      {{if .Device}}<span class="fact">device <b>{{.Device}}</b></span>{{end}}
+      <span class="fact">burst <b>{{.Burst}}</b></span>
+      <span class="fact">from {{.Source}}</span>
+      {{if .Message}}<div class="sub">{{.Message}}</div>{{end}}
+    {{else if eq .Kind "transition"}}
+      {{template "state" .From}} <span class="arrow" aria-label="to">→</span> {{template "state" .To}}
+      {{if .Rule}}<span class="fact">rule <b>{{.Rule}}</b></span>{{end}}
+      <span class="fact">by <b>{{.Actor}}</b></span>
+      {{if .Reason}}<div class="sub">{{.Reason}}</div>{{end}}
+    {{else if eq .Kind "action"}}
+      <span class="mono strong">{{.Action}}</span>
+      <span class="badge status-{{.Status}}">{{.Status}}</span>
+      <span class="fact">rung <b>{{.Rung}}</b></span>
+      {{if .Signature}}<span class="fact">for <b>{{.Signature}}</b></span>{{end}}
+      {{if .Rule}}<span class="fact">rule <b>{{.Rule}}</b></span>{{end}}
+      {{if .Took}}<span class="fact">took {{.Took}}</span>{{end}}
+      {{if .EvidenceURI}}<div class="sub">evidence <span class="mono">{{.EvidenceURI}}</span></div>{{end}}
+      {{if .Error}}<div class="sub error">error: {{.Error}}</div>{{end}}
+    {{else if eq .Kind "preflight"}}
+      <span class="strong">preflight</span>
+      <span class="badge result-{{.Result}}">{{.Result}}</span>
+      <span class="fact">trigger <b>{{.Trigger}}</b></span>
+      {{if .Suite}}<span class="fact">suite {{.Suite}}</span>{{end}}
+      {{if .Took}}<span class="fact">took {{.Took}}</span>{{end}}
+      {{if .FailedChecks}}
+      <ul class="checks">
+        {{range .FailedChecks}}<li><span class="mono strong">{{.Check}}</span>{{if .Device}} on <b>{{.Device}}</b>{{end}} failed{{if .Detail}}: {{.Detail}}{{end}}</li>{{end}}
+      </ul>
+      {{end}}
+    {{end}}
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">Nothing has happened to this machine yet: no events, transitions, repair actions or preflight runs.</p>
+{{end}}
+
+<h2>Devices</h2>
+{{if .Devices}}
+<table class="grid devices">
+  <thead><tr><th>Device</th><th>Kind</th><th>Model</th><th>Serial</th><th>UUID</th><th>PCI bus</th><th>Firmware</th><th class="num">Last seen</th></tr></thead>
+  <tbody>
+  {{range .Devices}}
+  <tr>
+    <td class="mono strong">{{.DeviceID}}</td><td>{{.Kind}}</td><td>{{.Model}}</td>
+    <td class="mono">{{.Serial}}</td><td class="mono">{{.UUID}}</td><td class="mono">{{.PCIBusID}}</td><td class="mono">{{.Firmware}}</td>
+    <td class="num">{{if eq .LastSeen "never"}}never{{else}}{{.LastSeen}} ago{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">No device inventory recorded.</p>
+{{end}}
+{{end}}{{end}}
+{{end}}

@@ -1,0 +1,7 @@
+{{define "content"}}
+{{if .Err}}{{template "error" .Err}}{{else}}
+<h1>Not found</h1>
+<p class="empty">{{.Data}}</p>
+<p><a href="/">Back to the fleet</a></p>
+{{end}}
+{{end}}
