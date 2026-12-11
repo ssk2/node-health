@@ -53,7 +53,7 @@ stateDiagram-v2
   CSP_REPAIR --> RETIRED: hardware replaced
 ```
 
-Simplified; the full state table is in the design doc.
+Simplified; the full state table is in [the design doc](docs/DESIGN.md#machine-states).
 
 ## Components
 
