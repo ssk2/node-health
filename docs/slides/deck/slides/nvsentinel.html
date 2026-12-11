@@ -1,0 +1,16 @@
+<section id="nvsentinel">
+<p class="eyebrow">Positioning</p>
+<h2>We know NVSentinel, and build where it stops</h2>
+<div style="display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:24px;">
+<div class="card"><p class="tag">what it is</p><h3>NVIDIA, Apache 2.0</h3><p>Kubernetes GPU fault detection and remediation: DCGM and syslog monitors, CEL quarantine rules, a drainer, reset and reboot via maintenance CRDs, CSP maintenance polling. Events in MongoDB or PostgreSQL.</p></div>
+<div class="card"><p class="tag">what we borrow</p><h3>Proven patterns</h3>
+<ul class="clean" style="padding-left:24px;"><li style="font-size:24px;">Circuit breaker, as our fleet brake</li><li style="font-size:24px;">Per-namespace drain strategies</li><li style="font-size:24px;">CSP maintenance polling</li></ul></div>
+<div class="card" style="background:#0F1A24;border-color:#0F1A24;"><p class="tag" style="color:#E8A33D;">where we differ</p><h3 style="color:#F6F5F0;">Three opinions it lacks</h3>
+<p style="color:#F6F5F0;margin-bottom:12px;font-size:24px;"><b>Hardware identity.</b> <span style="color:#B9C4CC;">History follows GPU serials and physical host across recreates.</span></p>
+<p style="color:#F6F5F0;margin-bottom:12px;font-size:24px;"><b>Escalation ladder.</b> <span style="color:#B9C4CC;">Retry budgets and soak per signature, replayable.</span></p>
+<p style="color:#F6F5F0;font-size:24px;"><b>CSP loop.</b> <span style="color:#B9C4CC;">Report with evidence, then retire on new hardware.</span></p></div>
+</div>
+<div class="spacer"></div>
+<p>Adopting it as-is would mean no Spanner backend and none of the three. Those are the parts with the opinions, and the parts we are here to show.</p>
+<aside>Show we know it, say what we borrow, argue the differentiators. NVSentinel is the main build-versus-buy question, and it's a reasonable choice for a team that wants detection and basic remediation fast. Where it stops: it keys on nodes rather than hardware, so recidivism history breaks on a GCE host repair; it has no per-signature budget that ends in a CSP case; and it doesn't close the loop with the provider or with users. In production, a valid path is to run its monitors and feed our controller.</aside>
+</section>

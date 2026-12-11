@@ -1,0 +1,22 @@
+<section id="arch">
+<p class="eyebrow">Key components</p>
+<h2>Observe on the node, decide in one place</h2>
+<div style="display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:32px;align-items:stretch;">
+<div style="display:flex;flex-direction:column;gap:24px;">
+<p class="mono" style="font-size:24px;color:#7A838C;">GPU node · 8x H100</p>
+<div class="card fadein"><p class="tag">DaemonSet</p><h3>node-monitor</h3><p>kmsg, DCGM, NVML, journald, sysfs. Writes events only.</p></div>
+<div class="card fadein d1"><p class="tag">Job</p><h3>node-preflight</h3><p>DCGM diag, NCCL, matmul checksum on every entry to UNTESTED.</p></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:24px;">
+<p class="mono" style="font-size:24px;color:#7A838C;">Control plane · CPU pool</p>
+<div class="card fadein d2" style="background:#0F1A24;border-color:#0F1A24;flex:1;"><p class="tag" style="color:#E8A33D;">Deployment, leader-elected</p><h3 style="color:#F6F5F0;">node-health-controller</h3><p style="color:#B9C4CC;">State machine, escalation ladder, fleet brake, repair actions, CSP client. The only writer of state, taints and labels.</p></div>
+<div class="card fadein d3"><p class="tag">Cloud Spanner</p><h3>node-health-db</h3><p>Machines, events, transitions, actions, preflight runs. Keyed by hardware.</p></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:24px;">
+<p class="mono" style="font-size:24px;color:#7A838C;">Around it</p>
+<div class="card fadein d3"><p class="tag">mock of GCE API</p><h3>csp-mock</h3><p>Copies reportHostAsFaulty, so the real API drops in.</p></div>
+<div class="card fadein d4"><p class="tag">Dashboard and CLI</p><h3>dash · nhctl</h3><p>Fleet state, timelines, XID heatmap. Writes go via the controller.</p></div>
+</div>
+</div>
+<aside>Data flow: node-monitor and preflight write events and results to Spanner. The controller reads that history, decides, and is the only thing that taints nodes, creates Jobs, or calls the CSP. Dashboard reads Spanner with stale reads so it never contends with the controller. If the controller is down nothing changes state, and it resumes from a stored cursor with the fleet brake on.</aside>
+</section>

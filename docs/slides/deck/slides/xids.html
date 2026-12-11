@@ -1,0 +1,17 @@
+<section id="xids">
+<p class="eyebrow">What we test for · GPU Xids</p>
+<h2>Xid defaults follow NVIDIA’s catalog</h2>
+<table class="t">
+<tr><th style="width:150px;">Xid</th><th style="width:470px;">Meaning</th><th style="width:150px;">Severity</th><th>Our default</th></tr>
+<tr><td class="k">13, 31</td><td>Engine exception, page fault</td><td class="sev info">info</td><td>Blame the job; soft if 3+ jobs hit one GPU in 24h</td></tr>
+<tr><td class="k">48</td><td>Double-bit ECC</td><td class="sev hard">hard</td><td>GPU reset, then verify the row remap</td></tr>
+<tr><td class="k">63</td><td>Row remap pending</td><td class="sev soft">soft</td><td>DEGRADED; reset the GPU when idle</td></tr>
+<tr><td class="k">64</td><td>Row remap failure</td><td class="sev hard">hard</td><td>Straight to the CSP: out of spare rows</td></tr>
+<tr><td class="k">74</td><td>NVLink error</td><td class="sev hard">hard</td><td>GPU reset, then reboot, then CSP</td></tr>
+<tr><td class="k">79</td><td>Fallen off the bus</td><td class="sev hard">hard</td><td>One reboot for evidence; repeat in 7 days goes to CSP</td></tr>
+<tr><td class="k">94, 95</td><td>Contained, uncontained ECC</td><td class="sev info">info / hard</td><td>Count for recidivism; GPU reset if uncontained</td></tr>
+<tr><td class="k">119, 120</td><td>GSP timeout or error</td><td class="sev hard">hard</td><td>Reboot, since reset rarely clears GSP; repeat goes to CSP</td></tr>
+<tr><td class="k">154</td><td>Recovery action changed</td><td class="sev">per action</td><td>Use the driver’s reported action over our rule</td></tr>
+</table>
+<aside>Starting points from NVIDIA's Xid catalog guidance for H100; they need tuning against real fleet data. Xid 79 gets one reboot purely to collect evidence; the CSP case should carry logs from the failure, not from a clean reboot. Xid 154 overrides the others in a burst.</aside>
+</section>
