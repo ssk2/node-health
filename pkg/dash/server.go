@@ -71,7 +71,7 @@ type server struct {
 }
 
 // pageNames are the templates under templates/ that define "content".
-var pageNames = []string{"fleet", "machine", "signals", "cases", "notfound"}
+var pageNames = []string{"fleet", "machine", "preflight", "signals", "cases", "notfound"}
 
 // parseTemplates builds one template set per page: the shared layout plus
 // that page's "content".
@@ -148,6 +148,7 @@ func New(r store.Reader, o Options) (http.Handler, error) {
 	}{
 		{"/{$}", "/fragments/fleet", s.fleet},
 		{"/machines/{id}", "/fragments/machines/{id}", s.machine},
+		{"/machines/{id}/preflight/{run}", "/fragments/machines/{id}/preflight/{run}", s.preflightRun},
 		{"/signals", "/fragments/signals", s.signals},
 		{"/cases", "/fragments/cases", s.cases},
 	} {

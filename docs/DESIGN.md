@@ -59,7 +59,7 @@ node-monitor and preflight report into Spanner and node status; the controller r
 | node-health-controller | Deployment, 2 replicas, leader-elected (controller-runtime) | Node objects, Spanner events (change stream or tail poll), preflight Job results | `Machines.state`, `StateTransitions`, `RepairActions`; taints, labels, cordon/drain; CSP API | Runs the per-machine FSM and the remediation policy. Actions are idempotent and resumable after a controller restart. If the controller is down, nothing changes state: bad nodes stay schedulable until it returns, node-monitor keeps writing events, and the controller resumes from a stored cursor (with the fleet brake on, so a backlog cannot drain the fleet). The dashboard shows the controller's last heartbeat. |
 | node-preflight | Job per node, created by the controller from the node-monitor pod template (same host mounts and security context), run as the `node-preflight` service account | Node GPUs, NVLink, NICs | Spanner `PreflightRuns`; Job status | Gates the node via a startup taint. Same image runs as the post-repair check. |
 | node-health-db | Cloud Spanner (GoogleSQL dialect) |  |  | Keyed on hardware identity, not node name. Change streams feed the controller and dashboards. Retention: raw events 400 days (row deletion policy); machines, devices, transitions, actions, preflight runs and CSP cases kept indefinitely, since they are small and carry the recidivism history. |
-| node-health-dash | Deployment + Service | Spanner (read-only, stale reads) |  | Fleet state, machine timeline, XID heatmap, recidivism, CSP cases. |
+| node-health-dash | Deployment + Service | Spanner (read-only, stale reads) |  | Fleet state, machine timeline, a page per preflight run with every check result, XID heatmap, recidivism, CSP cases. |
 | csp-mock | Deployment + Service |  | Its own in-memory or Spanner case store | Mirrors the GCE `reportHostAsFaulty` contract so the real API is a drop-in later. |
 | nhctl | CLI (Go), run by operators and the demo script | Controller API | Controller API (quarantine, force preflight, retire); fault injector in k3d | Thin client, same calls as the dashboard buttons. Also drives fault injection for the test bed. |
 
@@ -387,6 +387,8 @@ CREATE TABLE PreflightRuns (
 ) PRIMARY KEY (machine_id, run_id),
   INTERLEAVE IN PARENT Machines ON DELETE CASCADE;
 
+-- One row per check and device. A check that could not run leaves a node-level row with
+-- passed = false and details.error saying why; it raises no event.
 CREATE TABLE PreflightResults (
   machine_id STRING(36) NOT NULL,
   run_id     STRING(36) NOT NULL,

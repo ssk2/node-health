@@ -84,6 +84,10 @@ func (c Config) Validate() error {
 	return nil
 }
 
+// DetailError is the Details key of a result row that records why a check
+// could not run. Such a row has Passed false and raised no event.
+const DetailError = "error"
+
 // CheckError is a check that could not run: it returned an error, timed
 // out, panicked, or returned results that cannot be stored.
 type CheckError struct {
@@ -160,17 +164,29 @@ func Run(ctx context.Context, cfg Config, w store.NodeWriter, p profile.Profile)
 	log.Info("preflight started", "profile", p.Name(), "suite", rep.Run.SuiteVersion,
 		"trigger", cfg.Trigger, "checks", len(checks), "checkTimeout", timeout)
 
+	// failures[i] is the failure name for rep.Results[i], when it failed.
+	failures := map[int]string{}
+	seen := map[[2]string]bool{}
 	fail := func(check string, err error) {
 		rep.Errors = append(rep.Errors, CheckError{Check: check, Err: err})
 		log.Error("check could not run", "check", check, "err", err)
+		// Keep the reason with the run, so an ERROR can be read later
+		// without the Job's log. It is a result row that did not pass and
+		// raises no event: nothing was found wrong with the hardware.
+		key := [2]string{check, events.NodeLevelDevice}
+		if check == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		rep.Results = append(rep.Results, store.PreflightResult{
+			MachineID: cfg.MachineID, RunID: cfg.RunID, CheckName: check, DeviceID: events.NodeLevelDevice,
+			Details: map[string]any{DetailError: err.Error()},
+		})
 	}
 	if len(checks) == 0 {
 		fail("", errors.New("the suite has no checks"))
 	}
 
-	// failures[i] is the failure name for rep.Results[i], when it failed.
-	failures := map[int]string{}
-	seen := map[[2]string]bool{}
 	for _, check := range checks {
 		name, results, err := runCheck(ctx, check, timeout)
 		if err != nil {
@@ -228,10 +244,11 @@ func Run(ctx context.Context, cfg Config, w store.NodeWriter, p profile.Profile)
 
 	finished := now().UTC()
 	for i, r := range rep.Results {
-		if r.Passed {
-			continue
+		failure, failed := failures[i]
+		if !failed {
+			continue // it passed, or it could not run
 		}
-		rep.Events = append(rep.Events, failureEvent(cfg, rep.Run, r, failures[i], finished, newID()))
+		rep.Events = append(rep.Events, failureEvent(cfg, rep.Run, r, failure, finished, newID()))
 	}
 	switch {
 	case len(rep.Errors) > 0:

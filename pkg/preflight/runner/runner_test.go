@@ -373,11 +373,30 @@ func TestRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			var gotRows []wantRow
+			errorRows := map[string]bool{}
 			for _, r := range stored {
 				if r.MachineID != machineID || r.RunID != testRun {
 					t.Errorf("result %+v is for the wrong machine or run", r)
 				}
+				// A check that could not run leaves a row saying why: not
+				// passed, node-level, and no event (checked below).
+				if msg, ok := r.Details[DetailError]; ok {
+					if r.Passed || r.DeviceID != events.NodeLevelDevice || msg == "" {
+						t.Errorf("error row = %+v", r)
+					}
+					errorRows[r.CheckName] = true
+					continue
+				}
 				gotRows = append(gotRows, wantRow{r.CheckName, r.DeviceID, r.Passed})
+			}
+			wantErrorRows := map[string]bool{}
+			for _, name := range tc.errors {
+				if name != "" {
+					wantErrorRows[name] = true
+				}
+			}
+			if !reflect.DeepEqual(errorRows, wantErrorRows) {
+				t.Errorf("rows for checks that could not run = %v, want %v", errorRows, wantErrorRows)
 			}
 			wantRows := append([]wantRow(nil), tc.rows...)
 			sortRows(gotRows)
@@ -543,7 +562,7 @@ func TestRunWithStubSuiteIsError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if rep.Outcome != store.PreflightError || len(rep.Errors) != 3 || len(rep.Results) != 0 || len(rep.Events) != 0 {
+	if rep.Outcome != store.PreflightError || len(rep.Errors) != 3 || len(rep.Results) != 3 || len(rep.Events) != 0 {
 		t.Fatalf("report = %+v, want ERROR from three checks", rep)
 	}
 	for _, e := range rep.Errors {

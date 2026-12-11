@@ -1,0 +1,39 @@
+{{define "content"}}
+{{if .Err}}{{template "error" .Err}}{{else}}{{with .Data}}
+<p class="crumb"><a href="/">Fleet</a> / <a href="{{.MachineURL}}">{{if .NodeName}}{{.NodeName}}{{else}}machine{{end}}</a> / preflight run</p>
+<h1>Preflight run <span class="badge result-{{.Result}}">{{.Result}}</span></h1>
+
+<dl class="identity">
+  <div><dt>Run ID</dt><dd class="mono">{{.RunID}}</dd></div>
+  <div><dt>Machine ID</dt><dd class="mono">{{.MachineID}}</dd></div>
+  <div><dt>Trigger</dt><dd>{{.Trigger}}</dd></div>
+  <div><dt>Suite</dt><dd class="mono">{{.Suite}}</dd></div>
+  <div><dt>Started</dt><dd>{{.Started}}</dd></div>
+  <div><dt>Took</dt><dd>{{if .Took}}{{.Took}}{{else}}<span class="muted">still running</span>{{end}}</dd></div>
+  <div><dt>Results</dt><dd>{{.Passed}} passed, {{.Failed}} failed, {{.Errors}} could not run</dd></div>
+</dl>
+
+{{if .Results}}
+<table class="grid">
+  <thead><tr><th>Check</th><th>Device</th><th>Outcome</th><th>Measured</th><th>Threshold</th><th>Details</th></tr></thead>
+  <tbody>
+  {{range .Results}}
+  <tr>
+    <td class="mono strong">{{.Check}}</td>
+    <td>{{if .Device}}{{.Device}}{{else}}<span class="muted">node</span>{{end}}</td>
+    <td><span class="badge result-{{.Outcome}}">{{.Outcome}}</span></td>
+    <td>{{.Value}}</td>
+    <td>{{.Threshold}}</td>
+    <td>
+      {{if .Error}}<div class="sub error">could not run: {{.Error}}</div>{{end}}
+      {{range .Details}}<div class="sub"><span class="muted">{{.Name}}</span> <span class="mono">{{.Value}}</span></div>{{end}}
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">{{if eq .Result "RUNNING"}}The run has not finished; results are recorded when it does.{{else}}No check results were recorded for this run.{{end}}</p>
+{{end}}
+{{end}}{{end}}
+{{end}}
