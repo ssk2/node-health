@@ -24,6 +24,28 @@ COPY preflight-rs/ ./
 RUN cargo build --locked --release \
     && ! (readelf -ldW target/release/node-component-preflight | grep -Eq 'INTERP|NEEDED')
 
+# The same crate built against glibc. The GPU stressors load the NVIDIA
+# driver's libcuda.so.1 and libnvidia-ml.so.1 at run time, and a static musl
+# binary has no dynamic loader to do that with. This binary runs every check;
+# the static one above runs the host checks and reports the GPU ones
+# unavailable.
+FROM rust:1.100-bookworm AS rust-build-gpu
+WORKDIR /src
+COPY preflight-rs/ ./
+RUN cargo build --locked --release \
+    && readelf -ldW target/release/node-component-preflight | grep -q INTERP
+
+# The component preflight image for GPU nodes: `docker build --target
+# component-preflight` (make component-image). glibc and libgcc, and nothing
+# from NVIDIA: the driver libraries come from the node, mounted by the
+# container runtime or the GKE device plugin.
+FROM gcr.io/distroless/cc-debian12 AS component-preflight
+COPY --from=rust-build-gpu /src/target/release/node-component-preflight /usr/local/bin/
+ENV PATH=/usr/local/bin
+ENTRYPOINT ["/usr/local/bin/node-component-preflight"]
+
+# The node-health image. It stays the last stage, so a plain `docker build`
+# gives it.
 FROM gcr.io/distroless/static-debian12
 COPY --from=build /out/ /usr/local/bin/
 COPY --from=rust-build /src/target/release/node-component-preflight /usr/local/bin/

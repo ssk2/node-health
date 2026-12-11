@@ -2,7 +2,7 @@
 name = "node-component-preflight"
 version = "0.1.0"
 edition = "2021"
-description = "Component preflight suite for node-health: CPU, memory and storage stressors with one JSON report"
+description = "Component preflight suite for node-health: CPU, memory, storage and NVIDIA GPU stressors with one JSON report"
 publish = false
 
 [dependencies]

@@ -1,0 +1,37 @@
+{
+	"DCGM GPU Diagnostic" : 
+	{
+		"test_categories" : 
+		[
+			{
+				"category" : "Deployment",
+				"tests" : 
+				[
+					{ "name" : "Denylist", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "NVML Library", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "CUDA Main Library", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "Permissions and OS Blocks", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "Persistence Mode", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "Environment Variables", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "Page Retirement/Row Remap", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "Graphics Processes", "results" : [ { "status" : "Pass" } ] },
+					{ "name" : "Inforom", "results" : [ { "status" : "Pass" } ] }
+				]
+			},
+			{
+				"category" : "Integration",
+				"tests" : 
+				[
+					{ "name" : "PCIe", "results" : [ { "gpu_id" : "0", "info" : "GPU 0 has no errors", "status" : "Pass" } ] }
+				]
+			},
+			{
+				"category" : "Hardware",
+				"tests" : 
+				[
+					{ "name" : "GPU Memory", "results" : [ { "gpu_id" : "0", "info" : "GPU 0 Allocated 83488538624 bytes (98.2%)", "status" : "Pass" } ] }
+				]
+			}
+		]
+	}
+}

@@ -232,8 +232,8 @@ func TestCheckErrors(t *testing.T) {
 		want  string
 	}{
 		{name: "unavailable GPU stressor", check: CheckGPUHBMBandwidth,
-			doc:  doc(CheckGPUHBMBandwidth, "unavailable", "gpu_hbm_bandwidth is not available in this build: it needs CUDA", nil),
-			want: "not available in this build"},
+			doc:  doc(CheckGPUHBMBandwidth, "unavailable", "gpu_hbm_bandwidth is not available: cannot load libcuda.so.1", nil),
+			want: "cannot load libcuda.so.1"},
 		{name: "malformed output", doc: `{"schema_version": 1, "tool": `, want: "not the JSON document"},
 		{name: "not JSON at all", doc: "Segmentation fault", want: "not the JSON document"},
 		{name: "empty output", doc: " \n", want: "printed nothing"},
@@ -340,7 +340,13 @@ func TestArgs(t *testing.T) {
 		CPUIterations: 64, CPUSlowFraction: 0.25,
 		MemoryBytes: 8 << 30, MemoryMinGBps: 12.5,
 		ScratchDir: "/scratch", StorageBytes: 1 << 30, StorageMinMBps: 400,
-		InjectFaults: []string{"cpu_compute:cpu3", "storage_scratch:*:bitflip:2", "cpu_compute:cpu1:slow"},
+		GPUMemoryFraction: 0.5, GPUMemoryMinGBps: 1000,
+		GPUMatrixSize: 2048, GPURounds: 8, GPUCycles: 2, GPUSlowFraction: 0.25, GPUMinRate: 100,
+		GPUSoakTime: 90 * time.Second, GPUSoakMatrixSize: 4096, GPUSoakRounds: 4, GPUMaxTempC: 85,
+		GPUNVLinkBytes: 1 << 28, GPUNVLinkMinGBps: 20,
+		DCGMLevel: 3, DCGMHost: "engine:5555", DCGMI: "/usr/bin/dcgmi",
+		InjectFaults: []string{"cpu_compute:cpu3", "storage_scratch:*:bitflip:2", "cpu_compute:cpu1:slow",
+			"gpu_tensor_core:gpu1", "gpu_power_thermal_soak:gpu0:slow"},
 	}
 	tests := []struct {
 		name  string
@@ -355,7 +361,19 @@ func TestArgs(t *testing.T) {
 			"--memory-bytes 8589934592 --memory-min-gbps 12.5"},
 		{"storage", full, CheckStorageScratch, "--checks storage_scratch --time-budget 90000ms --threads 16 --seed 7 " +
 			"--scratch-dir /scratch --storage-bytes 1073741824 --storage-min-mbps 400 --inject-fault storage_scratch:*:bitflip:2"},
-		{"gpu", full, CheckGPUTensorCore, "--checks gpu_tensor_core --time-budget 90000ms --threads 16 --seed 7"},
+		{"gpu defaults", Config{}, CheckGPUPowerThermalSoak, "--checks gpu_power_thermal_soak --time-budget 60000ms"},
+		{"gpu memory", full, CheckGPUHBMBandwidth, "--checks gpu_hbm_bandwidth --time-budget 90000ms --threads 16 --seed 7 " +
+			"--gpu-memory-fraction 0.5 --gpu-memory-min-gbps 1000"},
+		{"gpu tensor", full, CheckGPUTensorCore, "--checks gpu_tensor_core --time-budget 90000ms --threads 16 --seed 7 " +
+			"--gpu-matrix-size 2048 --gpu-rounds 8 --gpu-cycles 2 --gpu-slow-fraction 0.25 --gpu-min-rate 100 " +
+			"--inject-fault gpu_tensor_core:gpu1"},
+		{"gpu soak", full, CheckGPUPowerThermalSoak, "--checks gpu_power_thermal_soak --time-budget 90000ms --threads 16 --seed 7 " +
+			"--gpu-soak-time 90000ms --gpu-soak-matrix-size 4096 --gpu-soak-rounds 4 --gpu-slow-fraction 0.25 --gpu-max-temp 85 " +
+			"--inject-fault gpu_power_thermal_soak:gpu0:slow"},
+		{"gpu nvlink", full, CheckGPUNVLinkBandwidth, "--checks gpu_nvlink_bandwidth --time-budget 90000ms --threads 16 --seed 7 " +
+			"--gpu-nvlink-bytes 268435456 --gpu-nvlink-min-gbps 20 --gpu-slow-fraction 0.25"},
+		{"gpu dcgm", full, CheckGPUDCGMDiag, "--checks gpu_dcgm_diag --time-budget 90000ms --threads 16 --seed 7 " +
+			"--dcgm-level 3 --dcgm-host engine:5555 --dcgmi /usr/bin/dcgmi"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -404,13 +422,17 @@ func TestChecksAndSuites(t *testing.T) {
 
 // Every name this package can put in a signature fits in one.
 func TestFailureNamesAreValidSignatures(t *testing.T) {
-	for _, f := range []string{
-		FailureCPUDigestMismatch, FailureCPUKnownAnswerMismatch, FailureCPUDigestDisagreement,
-		FailureCPUCoreSlow, FailureMemoryMiscompare, FailureMemoryBandwidthLow,
-		FailureStorageMiscompare, FailureStorageIOError, FailureStorageThroughputLow,
-	} {
+	seen := map[string]bool{}
+	for _, f := range Failures() {
 		if err := events.PreflightSignature(f).Validate(); err != nil {
 			t.Errorf("%s: %v", f, err)
 		}
+		if seen[f] {
+			t.Errorf("%s is listed twice", f)
+		}
+		seen[f] = true
+	}
+	if len(seen) != 25 {
+		t.Errorf("%d failure names, want the 25 of preflight-rs/src/checks.rs", len(seen))
 	}
 }

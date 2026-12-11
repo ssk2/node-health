@@ -1,0 +1,43 @@
+{
+	"DCGM Diagnostic" : 
+	{
+		"test_categories" : 
+		[
+			{
+				"category" : "Deployment",
+				"tests" : 
+				[
+					{
+						"name" : "software",
+						"results" : [ { "entity_group" : "GPU", "entity_group_id" : 1, "entity_id" : 0, "status" : "Pass" } ],
+						"test_summary" : { "status" : "Pass" }
+					}
+				]
+			},
+			{
+				"category" : "Integration",
+				"tests" : 
+				[
+					{
+						"name" : "pcie",
+						"results" : [ { "entity_group" : "GPU", "entity_group_id" : 1, "entity_id" : 0, "status" : "Pass" } ],
+						"test_summary" : { "status" : "Pass" }
+					}
+				]
+			},
+			{
+				"category" : "Hardware",
+				"tests" : 
+				[
+					{
+						"name" : "memory",
+						"results" : [ { "entity_group" : "GPU", "entity_group_id" : 1, "entity_id" : 0, "info" : [ "GPU 0 Allocated 83488538624 bytes (98.2%)" ], "status" : "Pass" } ],
+						"test_summary" : { "status" : "Pass" }
+					}
+				]
+			}
+		],
+		"metadata" : { "version" : "4.2.3", "Driver Version Detected" : "580.178.04" },
+		"entity_groups" : [ { "entity_group" : "GPU", "entity_group_id" : 1, "entities" : [ { "entity_id" : 0 } ] } ]
+	}
+}
