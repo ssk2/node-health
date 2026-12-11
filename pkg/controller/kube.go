@@ -301,21 +301,29 @@ func (k *KubeExecutor) StartPreflight(ctx context.Context, j PreflightJob) error
 	if _, err := CheckAttachment(ctx, k.kube, k.store, j.Target); err != nil {
 		return err
 	}
+	// Preflight needs what node-monitor needs to reach the hardware (host
+	// mounts, security context, the profile's settings), so its pod is built
+	// from the same template. It keeps its own service account and image.
+	pod, err := k.nodePod(ctx, k.cfg.PreflightImage)
+	if err != nil {
+		return err
+	}
+	c := &pod.Containers[0]
+	c.Name = preflight.ContainerName
+	c.Image = k.cfg.PreflightImage
 	// The image holds every binary and has no entrypoint, so name the one to run.
-	c := corev1.Container{Name: preflight.ContainerName, Image: k.cfg.PreflightImage, Command: []string{"node-preflight"}}
-	setEnv(&c, k.cfg.JobEnv...)
-	setEnv(&c,
+	c.Command = []string{"node-preflight"}
+	c.Args = nil
+	setEnv(c, k.cfg.JobEnv...)
+	setEnv(c,
 		corev1.EnvVar{Name: config.EnvProfile, Value: j.Profile},
 		corev1.EnvVar{Name: config.EnvNodeName, Value: j.Target.NodeName},
 		corev1.EnvVar{Name: preflight.EnvMachineID, Value: j.Target.MachineID},
 		corev1.EnvVar{Name: preflight.EnvRunID, Value: j.RunID},
 		corev1.EnvVar{Name: preflight.EnvTrigger, Value: string(j.Trigger)},
 	)
-	pod := corev1.PodSpec{
-		ServiceAccountName: k.cfg.PreflightServiceAccount,
-		Containers:         []corev1.Container{c},
-		Tolerations:        healthTolerations(),
-	}
+	pod.ServiceAccountName = k.cfg.PreflightServiceAccount
+	pod.Tolerations = append(pod.Tolerations, healthTolerations()...)
 	mountHostPaths(&pod, k.cfg.JobHostPaths)
 	pinToNode(&pod, j.Target.NodeName)
 	labels := map[string]string{
@@ -324,7 +332,7 @@ func (k *KubeExecutor) StartPreflight(ctx context.Context, j PreflightJob) error
 		labelStateVersion:        strconv.FormatInt(j.StateVersion, 10),
 		labelAttempt:             strconv.Itoa(j.Attempt),
 	}
-	_, err := k.kube.BatchV1().Jobs(k.cfg.Namespace).Create(ctx,
+	_, err = k.kube.BatchV1().Jobs(k.cfg.Namespace).Create(ctx,
 		oneShotJob(preflight.JobName(j.RunID), k.cfg.Namespace, labels, j.CreatedAt, pod), metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		return nil
@@ -394,10 +402,12 @@ func (k *KubeExecutor) DeleteJobs(ctx context.Context, machineID string) error {
 	return nil
 }
 
-// actionPod builds the pod for a node action from the node-monitor
-// DaemonSet's own template, so it gets the same image, host mounts, security
-// context and store settings without the controller knowing any of them.
-func (k *KubeExecutor) actionPod(ctx context.Context) (corev1.PodSpec, error) {
+// nodePod builds the pod for a Job on a node (preflight or a node action)
+// from the node-monitor DaemonSet's own template, so it gets the same image,
+// host mounts, security context and profile and store settings without the
+// controller knowing any of them. When the DaemonSet does not exist the pod
+// is a bare container running fallbackImage.
+func (k *KubeExecutor) nodePod(ctx context.Context, fallbackImage string) (corev1.PodSpec, error) {
 	ds, err := k.kube.AppsV1().DaemonSets(k.cfg.Namespace).Get(ctx, k.cfg.NodeMonitorDaemonSet, metav1.GetOptions{})
 	if err == nil && len(ds.Spec.Template.Spec.Containers) > 0 {
 		pod := *ds.Spec.Template.Spec.DeepCopy()
@@ -409,11 +419,11 @@ func (k *KubeExecutor) actionPod(ctx context.Context) (corev1.PodSpec, error) {
 	if err != nil && !apierrors.IsNotFound(err) {
 		return corev1.PodSpec{}, err
 	}
-	if k.cfg.NodeMonitorImage == "" {
-		return corev1.PodSpec{}, fmt.Errorf("controller: DaemonSet %s/%s not found and %s is not set, cannot run node actions",
-			k.cfg.Namespace, k.cfg.NodeMonitorDaemonSet, EnvNodeMonitorImage)
+	if fallbackImage == "" {
+		return corev1.PodSpec{}, fmt.Errorf("controller: DaemonSet %s/%s not found and no image is set (%s, %s), cannot run a Job on the node",
+			k.cfg.Namespace, k.cfg.NodeMonitorDaemonSet, EnvNodeMonitorImage, config.EnvPreflightImage)
 	}
-	return corev1.PodSpec{Containers: []corev1.Container{{Image: k.cfg.NodeMonitorImage}}}, nil
+	return corev1.PodSpec{Containers: []corev1.Container{{Image: fallbackImage}}}, nil
 }
 
 func (k *KubeExecutor) RunNodeAction(ctx context.Context, a NodeAction) (Outcome, error) {
@@ -424,7 +434,7 @@ func (k *KubeExecutor) RunNodeAction(ctx context.Context, a NodeAction) (Outcome
 		if _, err := CheckAttachment(ctx, k.kube, k.store, a.Target); err != nil {
 			return Outcome{}, err
 		}
-		pod, err := k.actionPod(ctx)
+		pod, err := k.nodePod(ctx, k.cfg.NodeMonitorImage)
 		if err != nil {
 			return Outcome{}, err
 		}

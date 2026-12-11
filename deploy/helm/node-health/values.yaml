@@ -19,6 +19,17 @@ spanner:
   emulatorHost: ""
   # Run a Job that applies the schema. Needs DDL rights on real Spanner.
   migrate: false
+  # Stop the Spanner client exporting its own metrics to Cloud Monitoring. On
+  # real Spanner it tries every minute and logs PermissionDenied unless the
+  # workload's Google service account holds monitoring.metricWriter.
+  disableClientMetrics: false
+
+# GKE Workload Identity. With gcpProject set, each ServiceAccount (node-monitor,
+# node-preflight, node-health-controller, node-health-dash) is annotated to act
+# as the Google service account of the same name in that project. The Google
+# accounts and their workloadIdentityUser bindings are infra turn-up.
+workloadIdentity:
+  gcpProject: ""
 
 # In-cluster Spanner emulator, for k3d only.
 spannerEmulator:
@@ -32,6 +43,10 @@ controller:
   # How a reboot reaches below Kubernetes: dry-run (recorded only) or k3d
   # (restarts the k3d node's container). Ignored while dryRun is true.
   infra: dry-run
+  # Host directories mounted into every preflight and action Job on top of
+  # what the Job copies from the node-monitor pod. Unset, the controller's
+  # default applies (the fake profile's directory); [] mounts nothing more.
+  # jobHostPaths: []
   resources: {}
 
 nodeMonitor:
@@ -41,6 +56,18 @@ nodeMonitor:
   args: []
   # Where a fake profile keeps its identity and injected faults on the node.
   fakeDir: /var/lib/node-health/fake
+  # Mount the node's root filesystem here (read-only) and tell the NVIDIA
+  # profile to run nvidia-smi chrooted into it. The image has no libc, so
+  # this is how it runs the driver's own nvidia-smi on a real GPU node. Needs
+  # privileged.
+  hostRoot: ""
+  # A directory on the node, mounted read-write at the same path, where a real
+  # profile keeps what node-monitor shares with preflight and action Jobs
+  # (the NVIDIA profile: /var/lib/node-health/nvidia).
+  stateDir: ""
+  # Extra environment, e.g. the NODE_HEALTH_NVIDIA_* settings of the profile.
+  # Preflight and action Jobs copy the pod template, so they get it too.
+  env: []
   resources: {}
 
 dash:
@@ -53,6 +80,10 @@ dash:
 csp:
   # mock or gcp.
   provider: mock
+  # Project and fallback zone the controller names instances by in CSP
+  # reports. Unset, the controller's defaults apply.
+  project: ""
+  zone: ""
 
 cspMock:
   enabled: true

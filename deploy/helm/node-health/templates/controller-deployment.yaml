@@ -49,6 +49,10 @@ spec:
               value: {{ .Values.controller.dryRun | quote }}
             - name: NODE_HEALTH_INFRA
               value: {{ .Values.controller.infra | quote }}
+            {{- if hasKey .Values.controller "jobHostPaths" }}
+            - name: NODE_HEALTH_JOB_HOST_PATHS
+              value: {{ join "," .Values.controller.jobHostPaths | quote }}
+            {{- end }}
             - name: NODE_HEALTH_PREFLIGHT_IMAGE
               value: {{ include "node-health.image" . }}
             - name: NODE_HEALTH_CSP
@@ -56,6 +60,14 @@ spec:
             {{- if eq .Values.csp.provider "mock" }}
             - name: NODE_HEALTH_CSP_URL
               value: http://csp-mock.{{ .Release.Namespace }}.svc
+            {{- end }}
+            {{- with .Values.csp.project }}
+            - name: NODE_HEALTH_CSP_PROJECT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.csp.zone }}
+            - name: NODE_HEALTH_CSP_ZONE
+              value: {{ . | quote }}
             {{- end }}
             {{- include "node-health.spannerEnv" . | nindent 12 }}
           ports:

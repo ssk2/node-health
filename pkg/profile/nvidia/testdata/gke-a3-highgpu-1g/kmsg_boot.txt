@@ -1,0 +1,20 @@
+5,0,0,-;Linux version 6.12.110+ (builder@40bf099e827e) (Chromium OS 17.0_pre498229-r33 clang version 17.0.0 (/mnt/host/source/src/third_party/llvm-project 14f0776550b5a49e1c42f49a00213f7f3fa047bf), LLD 17.0.0) #1 SMP Sat Sep 26 15:10:18 UTC 2026
+6,224,681937,-;acpi PNP0A03:00: _OSC: OS supports [ASPM ClockPM Segments MSI HPX-Type3]
+ SUBSYSTEM=acpi
+ DEVICE=+acpi:PNP0A03:00
+6,225,682936,-;acpi PNP0A03:00: _OSC: not requesting OS control; OS requires [ExtendedConfig ASPM ClockPM MSI]
+ SUBSYSTEM=acpi
+ DEVICE=+acpi:PNP0A03:00
+5,557,83237681,-;LoadPin: kernel-module pinning-ignored obj="/usr/local/nvidia/drivers/nvidia.ko" pid=6498 cmdline="insmod /usr/local/nvidia/drivers/nvidia.ko"
+4,558,83418215,-;nvidia: loading out-of-tree module taints kernel.
+6,559,83495515,-;nvidia-nvlink: Nvlink Core is being initialized, major device number 241
+3,560,83503398,-;NVRM: loading NVIDIA UNIX Open Kernel Module for x86_64  580.178.04  Release Build  (builder@40bf099e827e)  Sat Sep 26 16:05:46 UTC 2026
+5,561,83525986,-;LoadPin: kernel-module pinning-ignored obj="/usr/local/nvidia/drivers/nvidia-uvm.ko" pid=6528 cmdline="insmod /usr/local/nvidia/drivers/nvidia-uvm.ko"
+5,562,83607393,-;LoadPin: kernel-module pinning-ignored obj="/usr/local/nvidia/drivers/nvidia-modeset.ko" pid=6561 cmdline="insmod /usr/local/nvidia/drivers/nvidia-modeset.ko"
+6,563,83652827,-;nvidia-modeset: Loading NVIDIA UNIX Open Kernel Mode Setting Driver for x86_64  580.178.04  Release Build  (builder@40bf099e827e)  Sat Sep 26 16:04:12 UTC 2026
+5,564,83685500,-;LoadPin: kernel-module pinning-ignored obj="/usr/local/nvidia/drivers/nvidia-drm.ko" pid=6576 cmdline="insmod /usr/local/nvidia/drivers/nvidia-drm.ko"
+6,565,83705209,-;[drm] [nvidia-drm] [GPU ID 0x00000400] Loading driver
+6,566,83711554,-;[drm] Initialized nvidia-drm 0.0.0 for 0000:04:00.0 on minor 0
+5,567,91315819,-;LoadPin: firmware pinning-ignored obj="/home/kubernetes/bin/nvidia/firmware/nvidia/580.178.04/gsp_ga10x.bin" pid=6517 cmdline=""
+4,568,93759701,c;NVRM: nvCheckFailedNoLog: Check failed: pGpu->pGpuFabricProbeInfoKernel != NULL @ gpu_fabric_probe.c:665
+5,569,105922015,-;LoadPin: firmware pinning-ignored obj="/home/kubernetes/bin/nvidia/firmware/nvidia/580.178.04/gsp_ga10x.bin" pid=6517 cmdline=""

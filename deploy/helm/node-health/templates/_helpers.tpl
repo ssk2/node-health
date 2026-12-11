@@ -32,6 +32,10 @@ spanner-emulator.{{ .Release.Namespace }}.svc:9010
 - name: SPANNER_EMULATOR_HOST
   value: {{ . | quote }}
 {{- end }}
+{{- if .Values.spanner.disableClientMetrics }}
+- name: SPANNER_DISABLE_BUILTIN_METRICS
+  value: "true"
+{{- end }}
 {{- end }}
 
 {{/* Keep the control plane off the GPU pool. */}}

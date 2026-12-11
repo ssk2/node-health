@@ -1,0 +1,72 @@
+# Overrides for the GKE integration cluster: one a3-highgpu-1g node with the
+# real NVIDIA profile, real Cloud Spanner, the in-cluster CSP mock, and the
+# controller in dry-run. Nothing here executes a repair.
+#
+#   helm upgrade --install node-health deploy/helm/node-health \
+#     --kube-context <gke context> --namespace node-health \
+#     -f deploy/helm/node-health/values-gke.yaml --set image.tag=<git sha>
+profile: nvidia-h100-sxm-8
+image:
+  registry: us-central1-docker.pkg.dev/node-health-517400/node-health
+  name: node-health
+  # Set per build: --set image.tag=<git short sha>.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+spanner:
+  project: node-health-517400
+  instance: node-health
+  database: node-health-db
+  # The workloads' Google service accounts hold spanner.databaseUser, which
+  # cannot change the schema. It is applied once from an operator's machine
+  # with hack/gke-migrate (the same EnsureSchema the migrate Job runs).
+  migrate: false
+  # The service accounts have no monitoring.metricWriter.
+  disableClientMetrics: true
+spannerEmulator:
+  enabled: false
+
+workloadIdentity:
+  gcpProject: node-health-517400
+
+controller:
+  replicas: 2
+  # Always on GKE: repairs are recorded, never run.
+  dryRun: true
+  infra: dry-run
+  # Jobs get their host mounts from the node-monitor pod template.
+  jobHostPaths: []
+
+csp:
+  provider: mock
+  project: node-health-517400
+  zone: us-central1-a
+cspMock:
+  enabled: true
+
+nodeMonitor:
+  # /dev/kmsg, the host root and the GPU device nodes.
+  privileged: true
+  hostRoot: /host
+  stateDir: /var/lib/node-health/nvidia
+  env:
+    # The integration node is an a3-highgpu-1g: one H100, not the profile's 8.
+    - name: NODE_HEALTH_NVIDIA_GPU_COUNT
+      value: "1"
+    # The suite without matmul_checksum, which is not implemented and would
+    # end every run in ERROR.
+    - name: NODE_HEALTH_NVIDIA_PREFLIGHT_CHECKS
+      value: inventory,row_remap_ecc,driver,xid_clean
+    # GKE's driver installer does not run nvidia-persistenced, so nvidia-smi
+    # reports persistence mode Disabled.
+    - name: NODE_HEALTH_NVIDIA_PERSISTENCE_MODE
+      value: any
+    # NODE_HEALTH_NVIDIA_ALLOW_REPAIR is deliberately absent: with it unset
+    # the profile refuses every state-changing command.
+
+dash:
+  replicas: 1
+  # Reached with kubectl port-forward; no public endpoint.
+  service:
+    type: ClusterIP
+    port: 80

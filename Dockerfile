@@ -1,12 +1,17 @@
 # One image with every binary under cmd/. Each workload picks its binary with
 # `command:`; the preflight and node-action Jobs do the same.
-FROM golang:1.27 AS build
+#
+# The build stage runs on the build machine's own architecture and
+# cross-compiles, so `docker build --platform linux/amd64` on an arm64 laptop
+# does not run the Go toolchain under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath \
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
       -ldflags "-s -w -X github.com/ssk2/node-health/internal/stub.Version=${VERSION}" \
       -o /out/ ./cmd/...
 

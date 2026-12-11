@@ -44,6 +44,13 @@ spec:
                 fieldRef: { fieldPath: spec.nodeName }
             - name: NODE_HEALTH_PROFILE
               value: {{ .Values.profile | quote }}
+            {{- with .Values.nodeMonitor.hostRoot }}
+            - name: NODE_HEALTH_NVIDIA_HOST_ROOT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.nodeMonitor.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
             {{- include "node-health.spannerEnv" . | nindent 12 }}
           ports:
             - { name: http, containerPort: 8080 }
@@ -56,6 +63,12 @@ spec:
             {{- if hasPrefix "fake-" .Values.profile }}
             - { name: fake, mountPath: {{ .Values.nodeMonitor.fakeDir }} }
             {{- end }}
+            {{- with .Values.nodeMonitor.hostRoot }}
+            - { name: host-root, mountPath: {{ . }}, readOnly: true }
+            {{- end }}
+            {{- with .Values.nodeMonitor.stateDir }}
+            - { name: state, mountPath: {{ . }} }
+            {{- end }}
       volumes:
         - name: kmsg
           hostPath: { path: /dev/kmsg }
@@ -66,4 +79,14 @@ spec:
         # they outlive the pod and are shared with preflight and action Jobs.
         - name: fake
           hostPath: { path: {{ .Values.nodeMonitor.fakeDir }}, type: DirectoryOrCreate }
+        {{- end }}
+        {{- if .Values.nodeMonitor.hostRoot }}
+        # The node's root, so nvidia-smi runs against the host's own loader,
+        # libraries and devices.
+        - name: host-root
+          hostPath: { path: / }
+        {{- end }}
+        {{- with .Values.nodeMonitor.stateDir }}
+        - name: state
+          hostPath: { path: {{ . }}, type: DirectoryOrCreate }
         {{- end }}
