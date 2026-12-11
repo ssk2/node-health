@@ -83,7 +83,7 @@ base() {
   # Identity calls to get their tokens.
   g services enable container.googleapis.com compute.googleapis.com \
     spanner.googleapis.com artifactregistry.googleapis.com \
-    storage.googleapis.com iap.googleapis.com iam.googleapis.com \
+    storage.googleapis.com iam.googleapis.com \
     iamcredentials.googleapis.com
 
   step "Cluster ${CLUSTER} in ${ZONE} (CPU pool only)"
@@ -135,7 +135,6 @@ Base is up. Not done by this script:
   - images: push to ${REGION}-docker.pkg.dev/${PROJECT}/${REPO}
   - helm install, with each service account annotated
       iam.gke.io/gcp-service-account=<name>@${PROJECT}.iam.gserviceaccount.com
-  - IAP for the dashboard (needs an OAuth consent screen, set up by hand)
 MSG
 }
 

@@ -600,6 +600,6 @@ Each row has a proposed answer. Edit the Proposal cell or comment, and I will tr
 | 9 | Integration hardware and project | `a3-highgpu-1g` on Spot or flex-start in your GCP project; L4 fallback. Need the project ID and confirmation of quota. |
 | 10 | Spanner sizing | Regional instance, 100 processing units, same region as the cluster. |
 | 11 | Fleet brake threshold | 5% of a pool per hour into QUARANTINED or REPAIRING, configurable per profile. |
-| 12 | Dashboard auth on GKE | IAP in front of the Service. |
+| 12 | Dashboard auth on GKE | Out of scope: the Service is ClusterIP and is reached with `kubectl port-forward`. A shared dashboard would put IAP in front of it. |
 | 13 | How to position against NVSentinel in the interview | Covered on slide 14 of the [design deck](slides/README.md). Show we know it, say what we borrow, and argue the hardware-identity model, escalation ladder and CSP loop as the differentiators. |
 | 14 | Where does the analysis agent fit in the demo, and does it open PRs itself? | Agreed: build user quarantine with the core controller. Demo the agent on one planted k3d gap (a fault the fake detectors miss), opening a draft PR against this repo for human review. |
