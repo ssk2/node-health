@@ -8,11 +8,10 @@
 // kernel log source, a metadata source, a clock), so the logic is tested
 // with fakes and the fixtures under testdata/.
 //
-// What is real: the inventory, the kmsg and smi-poll detectors, and the
-// inventory, row_remap_ecc, driver and xid_clean preflight checks. What is
-// still a stub
-// is named in Detectors, Preflight and Actions below and returns
-// profile.ErrNotImplemented.
+// What is real: the inventory, the kmsg and smi-poll detectors, the
+// inventory, row_remap_ecc, driver and xid_clean preflight checks, and the
+// gpu_reset action. What is still a stub is named in Detectors, Preflight
+// and Actions below and returns profile.ErrNotImplemented.
 //
 // Nothing here has run against a real GPU yet. testdata/README.md lists the
 // formats that were written from documentation and must be re-captured.
@@ -113,7 +112,7 @@ func (p Profile) Preflight() profile.PreflightSuite { return suite{p.sys()} }
 
 func (p Profile) Actions() []profile.Action {
 	return []profile.Action{
-		profile.StubAction(ActionGPUReset),
+		gpuReset{p.sys()},
 		profile.StubAction(ActionRestartFabricManager),
 		profile.StubAction(ActionReloadDriver),
 		profile.StubAction(ActionNvidiaBugReport),
