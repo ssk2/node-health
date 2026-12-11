@@ -6,7 +6,7 @@ metadata:
   name: csp-mock
   labels:
     {{- include "node-health.labels" . | nindent 4 }}
-    {{- include "node-health.selector" $c | nindent 4 }}
+    app.kubernetes.io/name: {{ $c.name }}
 spec:
   # One replica: the mock keeps its cases in memory.
   replicas: 1
