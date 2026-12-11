@@ -143,4 +143,18 @@ CREATE TABLE CspCases (
 CREATE INDEX CasesByMachine ON CspCases(machine_id, opened_at DESC);
 CREATE INDEX OpenCases ON CspCases(status, opened_at);
 
+-- One row per controller deployment: how far it has read the event stream,
+-- when it last ran, and whether the fleet brake is on. The dashboard reads it.
+CREATE TABLE ControllerState (
+  controller_id      STRING(64) NOT NULL,   -- one per cluster, e.g. the cluster name
+  cursor_ingested_at TIMESTAMP,             -- position in HealthEvents ingest order
+  cursor_machine_id  STRING(36),
+  cursor_event_id    STRING(36),
+  leader             STRING(253),           -- pod name of the current leader
+  last_heartbeat     TIMESTAMP NOT NULL,
+  brake_tripped_at   TIMESTAMP,             -- null while the fleet brake is off
+  brake_reason       STRING(MAX),
+  updated_at         TIMESTAMP NOT NULL OPTIONS (allow_commit_timestamp = true),
+) PRIMARY KEY (controller_id);
+
 CREATE CHANGE STREAM HealthStream FOR HealthEvents, PreflightRuns, CspCases;

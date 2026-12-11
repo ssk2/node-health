@@ -26,7 +26,7 @@ func ddl(t *testing.T) []string {
 // design's schema section.
 func TestSchemaObjects(t *testing.T) {
 	want := map[string][]string{
-		"TABLE":         {"Machines", "NodeAttachments", "Devices", "HealthEvents", "StateTransitions", "RepairActions", "PreflightRuns", "PreflightResults", "CspCases"},
+		"TABLE":         {"Machines", "NodeAttachments", "Devices", "HealthEvents", "StateTransitions", "RepairActions", "PreflightRuns", "PreflightResults", "CspCases", "ControllerState"},
 		"INDEX":         {"MachinesByState", "MachinesByInstance", "MachinesBySerial", "AttachmentsByMachine", "AttachmentsByInstance", "DevicesBySerial", "EventsBySignature", "CasesByMachine", "OpenCases"},
 		"CHANGE STREAM": {"HealthStream"},
 	}

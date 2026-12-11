@@ -205,3 +205,22 @@ type CspCase struct {
 	Resolution  string
 	EvidenceURI string
 }
+
+// ControllerState is a ControllerState row: how far a controller has read
+// the event stream, when it last ran, and whether the fleet brake is on.
+type ControllerState struct {
+	// ControllerID names the controller deployment, one per cluster.
+	ControllerID string
+	// Cursor is the last event the controller has finished handling.
+	Cursor EventCursor
+	// Leader is the pod name of the replica that wrote the row.
+	Leader        string
+	LastHeartbeat time.Time
+	// BrakeTrippedAt is zero while the fleet brake is off.
+	BrakeTrippedAt time.Time
+	BrakeReason    string
+	UpdatedAt      time.Time
+}
+
+// BrakeOn reports whether the fleet brake is holding automation.
+func (c ControllerState) BrakeOn() bool { return !c.BrakeTrippedAt.IsZero() }

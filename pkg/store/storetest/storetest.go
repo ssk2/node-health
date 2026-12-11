@@ -37,6 +37,7 @@ func Run(t *testing.T, f Factory) {
 		{"Events", testEvents},
 		{"RepairActions", testRepairActions},
 		{"PreflightAndCases", testPreflightAndCases},
+		{"ControllerState", testControllerState},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -640,5 +641,71 @@ func testPreflightAndCases(t *testing.T, s store.Store) {
 	}
 	if err := s.UpsertCspCase(ctx, store.CspCase{CaseID: "case-2", MachineID: "missing"}); err == nil {
 		t.Error("case for an unknown machine should fail")
+	}
+}
+
+// testControllerState: the cursor must round-trip exactly, since the
+// controller resumes TailEvents from it after a restart.
+func testControllerState(t *testing.T, s store.Store) {
+	if _, err := s.GetControllerState(ctx, "cluster-a"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("before first save = %v, want ErrNotFound", err)
+	}
+	m := register(t, s, "a", "node-1", "uid-1", "inst-1")
+	if err := s.AppendEvents(ctx, []events.Event{
+		event(m.ID, "e-1", t0, "xid:79"),
+		event(m.ID, "e-2", t0.Add(time.Minute), "xid:79"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	first, cur, _ := s.TailEvents(ctx, store.EventCursor{}, 1)
+	if len(first) != 1 {
+		t.Fatalf("tail = %+v", first)
+	}
+
+	want := store.ControllerState{ControllerID: "cluster-a", Cursor: cur, Leader: "controller-0", LastHeartbeat: t0}
+	if err := s.SaveControllerState(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetControllerState(ctx, "cluster-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Cursor.IngestedAt.Equal(cur.IngestedAt) || got.Cursor.MachineID != cur.MachineID || got.Cursor.EventID != cur.EventID {
+		t.Errorf("cursor = %+v, want %+v", got.Cursor, cur)
+	}
+	if got.Leader != "controller-0" || !got.LastHeartbeat.Equal(t0) || got.BrakeOn() || got.UpdatedAt.IsZero() {
+		t.Errorf("state = %+v", got)
+	}
+
+	// A restarted controller resumes after the saved cursor: no event is
+	// skipped and none is handled twice.
+	rest, _, _ := s.TailEvents(ctx, got.Cursor, 10)
+	if len(rest) != 1 || rest[0].ID != "e-2" {
+		t.Errorf("resume from saved cursor = %+v, want only e-2", rest)
+	}
+
+	// Tripping and clearing the brake.
+	got.BrakeTrippedAt, got.BrakeReason, got.LastHeartbeat = t0.Add(time.Hour), "3 of 4 machines quarantined in 1h", t0.Add(time.Hour)
+	if err := s.SaveControllerState(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	tripped, _ := s.GetControllerState(ctx, "cluster-a")
+	if !tripped.BrakeOn() || tripped.BrakeReason == "" || !tripped.LastHeartbeat.Equal(t0.Add(time.Hour)) {
+		t.Errorf("tripped = %+v", tripped)
+	}
+	tripped.BrakeTrippedAt, tripped.BrakeReason = time.Time{}, ""
+	if err := s.SaveControllerState(ctx, tripped); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, _ := s.GetControllerState(ctx, "cluster-a"); cleared.BrakeOn() {
+		t.Errorf("brake still on: %+v", cleared)
+	}
+
+	// Controllers are independent, and an ID is required.
+	if _, err := s.GetControllerState(ctx, "cluster-b"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("other controller = %v, want ErrNotFound", err)
+	}
+	if err := s.SaveControllerState(ctx, store.ControllerState{}); err == nil {
+		t.Error("saving without a controller ID should fail")
 	}
 }
