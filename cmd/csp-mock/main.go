@@ -1,15 +1,20 @@
 // Command csp-mock: mock CSP API modelled on GCE reportHostAsFaulty.
 //
-// Stub until delivery step 3. See docs/DESIGN.md.
+// The server is in pkg/csp/mock/server. See docs/DESIGN.md, "Mock CSP API".
 package main
 
 import (
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/ssk2/node-health/internal/stub"
-	_ "github.com/ssk2/node-health/pkg/profile/all"
+	"github.com/ssk2/node-health/pkg/csp/mock/server"
 )
 
 func main() {
-	os.Exit(stub.Service("csp-mock", ":8080", os.Args[1:]))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(server.Main(ctx, "csp-mock", stub.Version, os.Args[1:], os.Stdout, os.Stderr))
 }
