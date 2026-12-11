@@ -66,7 +66,7 @@ Simplified; the full state table is in [the design doc](docs/DESIGN.md#machine-s
 | `cmd/csp-mock` | Mock CSP API modelled on GCE `reportHostAsFaulty`. |
 | `cmd/nhctl` | Operator and demo CLI: inject faults, quarantine, inspect machines. |
 
-Accelerator-specific code lives behind profiles in `pkg/profile/`, so the core knows nothing about Xids. Repairs run dry-run on GKE; in k3d they act on the k3d node containers and the fake profile.
+Accelerator-specific code lives behind profiles in `pkg/profile/`, so the core knows nothing about Xids. Repairs run for real: on GKE the controller drains the node, reboots the VM and resets the GPU (recreate and evidence collection are recorded only); in k3d they act on the k3d node containers and the fake profile. CSP cases only ever go to the mock.
 
 ## Demo
 
