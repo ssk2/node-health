@@ -26,6 +26,8 @@ pkg/store/              Spanner access; schema DDL in schema/, in-memory store i
 pkg/profile/            accelerator profiles: nvidia/, fake/ (google/, aws/ later)
 pkg/csp/                CSP client interface, GCE and mock implementations
 pkg/events/             shared event and signature types
+pkg/config/             environment variable names shared by the binaries and the Helm chart
+pkg/preflight/          contract between the controller and the preflight Job
 deploy/helm/            one chart for the stack
 hack/                   one-off scripts (k3d cluster, GKE turn-up)
 ```
