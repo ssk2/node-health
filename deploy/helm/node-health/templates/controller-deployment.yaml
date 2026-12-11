@@ -23,7 +23,8 @@ spec:
         {{- include "node-health.controlPlaneAffinity" . | nindent 8 }}
       containers:
         - name: controller
-          image: {{ include "node-health.image" $c }}
+          image: {{ include "node-health.image" . }}
+          command: ["node-health-controller"]
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: NODE_HEALTH_PROFILE
@@ -33,7 +34,7 @@ spec:
             - name: NODE_HEALTH_DRY_RUN
               value: {{ .Values.controller.dryRun | quote }}
             - name: NODE_HEALTH_PREFLIGHT_IMAGE
-              value: {{ include "node-health.image" (dict "ctx" . "name" "node-preflight") }}
+              value: {{ include "node-health.image" . }}
             - name: NODE_HEALTH_CSP
               value: {{ .Values.csp.provider | quote }}
             {{- if eq .Values.csp.provider "mock" }}
