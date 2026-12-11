@@ -67,8 +67,11 @@ render:
 ## deploy: install or update the stack in the k3d cluster
 deploy: image-push
 	$(KUBECTL) create namespace $(NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	$(KUBECTL) -n $(NAMESPACE) delete job node-health-migrate --ignore-not-found
 	$(MAKE) -s render | $(KUBECTL) apply -n $(NAMESPACE) -f -
-	$(KUBECTL) -n $(NAMESPACE) rollout restart daemonset,deployment
+	$(KUBECTL) -n $(NAMESPACE) wait --for=condition=complete --timeout=180s job/node-health-migrate
+	@# Pick up the new image. The emulator is left alone: restarting it loses the database.
+	$(KUBECTL) -n $(NAMESPACE) rollout restart daemonset/node-monitor deployment/node-health-controller deployment/node-health-dash deployment/csp-mock
 
 ## undeploy: remove the stack from the k3d cluster
 undeploy:
