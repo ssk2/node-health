@@ -72,6 +72,7 @@
       <span class="fact">trigger <b>{{.Trigger}}</b></span>
       {{if .Suite}}<span class="fact">suite {{.Suite}}</span>{{end}}
       {{if .Took}}<span class="fact">took {{.Took}}</span>{{end}}
+      <a class="fact" href="{{.RunURL}}">all checks</a>
       {{if .FailedChecks}}
       <ul class="checks">
         {{range .FailedChecks}}<li><span class="mono strong">{{.Check}}</span>{{if .Device}} on <b>{{.Device}}</b>{{end}} failed{{if .Detail}}: {{.Detail}}{{end}}</li>{{end}}

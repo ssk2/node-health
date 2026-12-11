@@ -69,6 +69,8 @@ type TimelineRow struct {
 	Result       string
 	Suite        string
 	FailedChecks []CheckRow
+	// RunURL is the page with every check result of the run.
+	RunURL string
 
 	at time.Time
 	id string
@@ -140,6 +142,7 @@ func BuildTimeline(d TimelineData, now time.Time) []TimelineRow {
 			Trigger: string(r.Trigger),
 			Result:  string(r.Result),
 			Suite:   r.SuiteVersion,
+			RunURL:  RunURL(r.MachineID, r.RunID),
 			at:      r.StartedAt,
 			id:      r.RunID,
 		}
