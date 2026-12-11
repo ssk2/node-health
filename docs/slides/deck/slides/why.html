@@ -1,0 +1,13 @@
+<section id="why">
+<p class="eyebrow">Philosophy</p>
+<h2>Catch the fault before the training job does</h2>
+<div class="grid3" style="gap:24px;">
+<div class="card fadein"><h3>Hardware is the identity</h3><p>History is keyed on GPU and host serials, never the node name, which changes on every recreate.</p></div>
+<div class="card fadein d1"><h3>One writer of state</h3><p>The monitor only observes. The controller alone changes state, taints and CSP cases, so every move is auditable.</p></div>
+<div class="card fadein d2"><h3>Every repair is re-tested</h3><p>All paths back to service run through preflight. No repaired machine takes work untested.</p></div>
+<div class="card fadein d1"><h3>Policy is data</h3><p>Escalation ladders live in YAML, versioned on every action row, so any decision can be replayed.</p></div>
+<div class="card fadein d2"><h3>Fail safe, not fast</h3><p>A fleet brake stops automation when too many machines fail at once. That pattern is a bad rollout, not bad hardware.</p></div>
+<div class="card fadein d3"><h3>Vendor logic at the edge</h3><p>XIDs, NVLink and DCGM sit behind a profile interface. The core state machine knows nothing about NVIDIA.</p></div>
+</div>
+<aside>Six principles, each of which shows up concretely later. The one I'd stress most is hardware identity: on GCE a host repair keeps the VM name, so if you key on node name you lose the recidivism history exactly when you need it.</aside>
+</section>

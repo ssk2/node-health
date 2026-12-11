@@ -1,0 +1,16 @@
+<section id="ladder">
+<p class="eyebrow">Remediation</p>
+<h2>Escalation ladders, written as data</h2>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:56px;">
+<div class="card" style="background:#0F1A24;border-color:#0F1A24;">
+<p class="mono" style="font-size:24px;line-height:1.5;color:#F6F5F0;">- name: xid-79-fallen-off-bus<br>&nbsp;&nbsp;match: { signature: "xid:79" }<br>&nbsp;&nbsp;state: QUARANTINED<br>&nbsp;&nbsp;soak: 720h<br>&nbsp;&nbsp;ladder:<br>&nbsp;&nbsp;&nbsp;&nbsp;- action: reboot<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;max: 1<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;window: 168h<br>&nbsp;&nbsp;&nbsp;&nbsp;- action: csp_report<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;reason: UNRECOVERABLE_GPU_ERROR</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:28px;">
+<div class="bar"><h3>Retry budget</h3><p>Counted per machine and signature. Rebooted and the same error came back? Go to the CSP.</p></div>
+<div class="bar"><h3>Soak before success</h3><p>A fix counts only after preflight and a clean soak, up to 30 days for intermittent faults.</p></div>
+<div class="bar"><h3>Fleet brake</h3><p>No more than 5% of a pool quarantined per hour. A bad rollout looks like mass hardware failure.</p></div>
+<div class="bar"><h3>Evidence first</h3><p>Logs are collected before any reboot, recreate or CSP report.</p></div>
+</div>
+</div>
+<aside>The controller matches the rule, counts prior attempts of each rung for that machine and signature in the window, and runs the first rung with budget left. Rule version is stored on every action row, so any decision can be replayed. Actions: cordon, drain, collect_evidence, reboot, recreate, run_preflight, csp_report, notify, plus NVIDIA ones: gpu_reset, restart_fabric_manager, reload_driver, dcgm_diag. The CSP call mirrors GCE reportHostAsFaulty, so the real API is a config change. Before any write the controller checks the node is still attached to the same hardware.</aside>
+</section>

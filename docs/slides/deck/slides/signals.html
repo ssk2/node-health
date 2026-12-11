@@ -1,0 +1,15 @@
+<section id="signals">
+<p class="eyebrow">What we test for · signal sources</p>
+<h2>Overlapping sources, no single blind spot</h2>
+<div class="grid3" style="gap:24px;">
+<div class="card"><p class="tag">push · immediate</p><h3>kmsg</h3><p>NVRM Xid lines, MCE, PCIe AER, soft lockups. Works when the driver is wedged.</p></div>
+<div class="card"><p class="tag">structured</p><h3>DCGM</h3><p>Health watches for ECC, NVLink, thermal and Xid. Same engine runs preflight diag.</p></div>
+<div class="card"><p class="tag">direct reads</p><h3>NVML</h3><p>GPU count, row remaps, clock reasons, serials. A hung call is itself a signal.</p></div>
+<div class="card"><p class="tag">userspace</p><h3>journald</h3><p>kubelet, containerd and fabric manager, including NVSwitch SXid errors.</p></div>
+<div class="card"><p class="tag">counters</p><h3>sysfs</h3><p>PCIe AER and InfiniBand or RoCE port errors that no GPU tool reports.</p></div>
+<div class="card"><p class="tag">host</p><h3>rasdaemon</h3><p>CPU and DIMM machine-check errors, decoded into readable events.</p></div>
+</div>
+<div class="spacer"></div>
+<p>Every check emits a <b>signature</b> such as <span class="mono">xid:79</span> and a severity: <span class="sev hard">hard</span> quarantines, <span class="sev soft">soft</span> degrades, <span class="sev info">info</span> is recorded only.</p>
+<aside>Push sources give speed, polled sources give completeness. Duplicates, like the same Xid from kmsg and DCGM, are merged into one event, and bursts (Xid 79 followed by dozens of follow-on errors) are deduped into one event with a count.</aside>
+</section>

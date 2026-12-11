@@ -1,0 +1,19 @@
+<section id="agent">
+<p class="eyebrow">Closing the loop · analysis agent</p>
+<h2>Each gap becomes a reviewed PR</h2>
+<div style="display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:24px;">
+<div class="card"><p class="tag">triggers</p><h3>A gap opens</h3>
+<ul class="clean" style="padding-left:24px;"><li style="font-size:24px;">A user report</li><li style="font-size:24px;">A CSP case confirms a fault we never raised</li><li style="font-size:24px;">A job fails within 24h of passing preflight</li></ul></div>
+<div class="card" style="background:#0F1A24;border-color:#0F1A24;"><p class="tag" style="color:#E8A33D;">Kubernetes Job · Agent SDK</p><h3 style="color:#F6F5F0;">Investigate</h3>
+<p style="color:#B9C4CC;margin-bottom:16px;">Reads machine history, the evidence bundle, fleet history for similar signatures, and the current detectors, rules and preflight suite.</p>
+<p style="color:#F6F5F0;"><b>Replay tool:</b> scores a candidate rule against a year of events to estimate false positives.</p></div>
+<div class="card"><p class="tag">output</p><h3>Report and PR</h3>
+<p>Suspected cause, evidence and confidence. When warranted, a draft PR: a new kmsg pattern, a threshold, a preflight check or a rule, with its replay result.</p></div>
+</div>
+<div class="spacer"></div>
+<div class="grid2">
+<div class="bar"><h3>Human gate</h3><p>Never auto-merged. The dashboard tracks each investigation, its PR, and whether it shipped.</p></div>
+<div class="bar"><h3>Read-only, untrusted input</h3><p>No write access to the cluster or Spanner. Log lines can carry instructions.</p></div>
+</div>
+<aside>The replay tool is why we store raw events and the policy version on every decision: a proposed rule can be scored against fleet history before anyone merges it. Demo plan: plant one gap in k3d, a fault the fake detectors miss, and have the agent open a draft PR against this repo. New table: Investigations, with trigger, status, model, report and PR URL. New dashboard tab: Detection gaps.</aside>
+</section>

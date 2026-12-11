@@ -1,0 +1,27 @@
+<section id="checks">
+<p class="eyebrow">What we test for · beyond Xids</p>
+<h2>Polled GPU health and the host around it</h2>
+<div class="grid2">
+<table class="t">
+<tr><th>GPU, polled (DCGM, NVML)</th><th style="width:150px;">Severity</th></tr>
+<tr><td>Fewer than 8 GPUs, or NVML hangs past 30s</td><td class="sev hard">hard</td></tr>
+<tr><td>Row remap pending, or remap failure</td><td class="sev soft">soft / hard</td></tr>
+<tr><td>NVLink down, or error rate over baseline</td><td class="sev hard">hard / soft</td></tr>
+<tr><td>NVSwitch SXid, fabric manager down</td><td class="sev hard">hard</td></tr>
+<tr><td>Sustained thermal or power slowdown</td><td class="sev soft">soft</td></tr>
+<tr><td>PCIe link below Gen5 x16</td><td class="sev soft">soft</td></tr>
+<tr><td>Driver or VBIOS off the golden set</td><td class="sev soft">soft</td></tr>
+</table>
+<table class="t">
+<tr><th>Host and non-GPU</th><th style="width:150px;">Severity</th></tr>
+<tr><td>Uncorrectable MCE or EDAC memory error</td><td class="sev hard">hard</td></tr>
+<tr><td>PCIe AER uncorrectable</td><td class="sev hard">hard</td></tr>
+<tr><td>RDMA NIC missing, port down, errors rising</td><td class="sev hard">hard / soft</td></tr>
+<tr><td>Soft lockup, hung task, RCU stall</td><td class="sev hard">hard</td></tr>
+<tr><td>kubelet or containerd unhealthy</td><td class="sev hard">hard</td></tr>
+<tr><td>CSP maintenance notice for this host</td><td class="sev soft">soft</td></tr>
+<tr><td>Node NotReady past 10 minutes</td><td class="sev hard">hard</td></tr>
+</table>
+</div>
+<aside>Polled checks are the safety net for missed push events: remapped rows catch an Xid 63 or 64 that happened while the daemon was down. NVLink uses rates, not counts, because counters reset on driver reload. Thermal and power slowdowns show up as stragglers, not crashes. Config drift (ECC off, persistence off, wrong MIG mode) fails preflight. NotReady is raised by the controller, not the node.</aside>
+</section>

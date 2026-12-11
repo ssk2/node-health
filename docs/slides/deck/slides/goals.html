@@ -1,0 +1,27 @@
+<section id="goals">
+<p class="eyebrow">Scope</p>
+<h2>Goals and non-goals</h2>
+<div class="grid2" style="flex:1;">
+<div class="bar">
+<h3>We will</h3>
+<ul class="clean">
+<li>Keep bad nodes out of the scheduling pool before a job hits them</li>
+<li>Repair the common cases automatically: GPU reset, reboot, recreate, CSP report</li>
+<li>Bound retries per fault and track recidivism per GPU serial</li>
+<li>Report hardware to the CSP with evidence attached</li>
+<li>Leave room for TPU and Trainium through one plugin interface</li>
+</ul>
+</div>
+<div class="bar" style="border-left-color:#B9C4CC;">
+<h3>We won’t (yet)</h3>
+<ul class="clean">
+<li>Execute real repairs: GKE runs dry-run, k3d is simulated</li>
+<li>Onboard TPU or Trainium machines</li>
+<li>Alerting and paging; the dashboard flags what needs a human</li>
+<li>Burn-in of new hardware; preflight is a fast gate</li>
+<li>Job-level checkpoint and restart</li>
+</ul>
+</div>
+</div>
+<aside>The non-goals are deliberate for the demo. Real repairs are recorded but not executed. Burn-in matters in production because of the early-life end of the bathtub curve, but it's a different tool from a ten-minute preflight gate.</aside>
+</section>
