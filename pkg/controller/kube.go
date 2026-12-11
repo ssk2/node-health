@@ -301,7 +301,8 @@ func (k *KubeExecutor) StartPreflight(ctx context.Context, j PreflightJob) error
 	if _, err := CheckAttachment(ctx, k.kube, k.store, j.Target); err != nil {
 		return err
 	}
-	c := corev1.Container{Name: preflight.ContainerName, Image: k.cfg.PreflightImage}
+	// The image holds every binary and has no entrypoint, so name the one to run.
+	c := corev1.Container{Name: preflight.ContainerName, Image: k.cfg.PreflightImage, Command: []string{"node-preflight"}}
 	setEnv(&c, k.cfg.JobEnv...)
 	setEnv(&c,
 		corev1.EnvVar{Name: config.EnvProfile, Value: j.Profile},

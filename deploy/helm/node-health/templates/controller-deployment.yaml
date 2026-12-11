@@ -27,6 +27,20 @@ spec:
           command: ["node-health-controller"]
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef: { fieldPath: metadata.namespace }
+            # Preflight Jobs run as node-preflight. Node-action Jobs copy the
+            # node-monitor DaemonSet's pod template.
+            - name: NODE_HEALTH_PREFLIGHT_SERVICE_ACCOUNT
+              value: node-preflight
+            - name: NODE_HEALTH_NODE_MONITOR_DAEMONSET
+              value: node-monitor
+            - name: NODE_HEALTH_NODE_MONITOR_IMAGE
+              value: {{ include "node-health.image" . }}
             - name: NODE_HEALTH_PROFILE
               value: {{ .Values.profile | quote }}
             - name: NODE_HEALTH_POLICY_FILE
