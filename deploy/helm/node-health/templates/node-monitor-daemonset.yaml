@@ -29,7 +29,8 @@ spec:
         - operator: Exists
       containers:
         - name: node-monitor
-          image: {{ include "node-health.image" $c }}
+          image: {{ include "node-health.image" . }}
+          command: ["node-monitor"]
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             privileged: {{ .Values.nodeMonitor.privileged }}

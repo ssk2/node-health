@@ -1,6 +1,8 @@
-# Images are <registry>/<component>:<tag>, one per binary under cmd/.
+# One image holds every binary under cmd/; each workload picks its own with
+# `command`. Built by `make image`.
 image:
   registry: node-health-registry:5000
+  name: node-health
   tag: dev
   pullPolicy: IfNotPresent
 

@@ -1,0 +1,15 @@
+# Overrides for the local k3d test bed (hack/k3d-up.sh, `make deploy`).
+profile: fake-h100-8
+image:
+  registry: node-health-registry:5000
+  name: node-health
+  tag: dev
+  pullPolicy: Always
+spannerEmulator:
+  enabled: true
+controller:
+  replicas: 1
+  # k3d repairs are simulated against the agent containers, so run them.
+  dryRun: false
+csp:
+  provider: mock
